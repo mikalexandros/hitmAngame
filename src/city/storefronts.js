@@ -4,6 +4,7 @@ import { PAL } from '../style.js';
 import { BUILDINGS, CURB } from '../layout.js';
 import { Builder, rng, mix, ring, FONT } from '../kit.js';
 import { take } from './ads.js';
+import { Soft } from './wind.js';
 
 const PI = Math.PI, HALF = PI / 2, TAU = PI * 2;
 const css = (hex) => '#' + hex.toString(16).padStart(6, '0');
@@ -120,32 +121,41 @@ function gooseneck(b, x, y, z) {
   });
 }
 
-/** Quarter-round cloth awning in broad stripes with a scalloped edge. */
-function barrel(b, x0, x1, yT, yB, hexA, hexB, out = 1.4) {
+// soft(b, draw, weight), handed in by build(), draws the parts that answer the wind; what they hang from stays in b.
+
+/** Quarter-round cloth awning in broad stripes with a scalloped edge. The scallops stir, from nothing at the seam. */
+function barrel(b, soft, x0, x1, yT, yB, hexA, hexB, out = 1.4) {
   const n = Math.max(5, Math.round((x1 - x0) / .72) | 1), w = (x1 - x0) / n, S = 4, z0 = .15;
   const q = Array.from({ length: S + 1 }, (_, i) => { const a = HALF * i / S; return [z0 + Math.sin(a) * out, yB + Math.cos(a) * (yT - yB)]; });
   for (let i = 0; i < n; i++) {
-    const a = x0 + i * w, c = a + w, z = z0 + out; b.paint(i % 2 ? hexB : hexA);
+    const a = x0 + i * w, c = a + w; b.paint(i % 2 ? hexB : hexA);
     for (let j = 0; j < S; j++) b.face([[a, q[j][1], q[j][0]], [c, q[j][1], q[j][0]], [c, q[j + 1][1], q[j + 1][0]], [a, q[j + 1][1], q[j + 1][0]]], [0, S - j, j + 1]);
-    const flap = [[a, yB, z], [c, yB, z], [c, yB - .2, z], [(a + c) / 2 + w * .22, yB - .34, z], [(a + c) / 2 - w * .22, yB - .34, z], [a, yB - .2, z]]; b.face(flap, [0, 0, 1]); b.face(flap, [0, 0, -1]);
   }
+  soft(b, (q) => {
+    for (let i = 0; i < n; i++) {
+      const a = x0 + i * w, c = a + w, z = z0 + out, flap = [[a, yB, z], [c, yB, z], [c, yB - .2, z], [(a + c) / 2 + w * .22, yB - .34, z], [(a + c) / 2 - w * .22, yB - .34, z], [a, yB - .2, z]];
+      q.paint(i % 2 ? hexB : hexA); q.face(flap, [0, 0, 1]); q.face(flap, [0, 0, -1]);
+    }
+  }, (x, y) => { const k = Math.max(0, yB - y) / .34; return [.05 * k, .035 * k, x * 3]; });
   b.paint(hexA, { k: .72 }); for (let j = 0; j < S; j++) b.face([[x0, q[j][1], q[j][0]], [x1, q[j][1], q[j][0]], [x1, q[j + 1][1], q[j + 1][0]], [x0, q[j + 1][1], q[j + 1][0]]], [0, j - S, -j - 1]);
   b.paint(hexA, { k: .92 }); for (const [x, s] of [[x0, -1], [x1, 1]]) b.face([[x, yB, z0], ...q.map(([z, y]) => [x, y, z])], [s, 0, 0]);
 }
 
-/** Flag on a raked pole. The cloth streams along the wall (dir 1 or -1) and sags. */
-function flag(b, x, y, dir) {
+/** Flag on a raked pole. The cloth streams along the wall (dir 1 or -1), sags, and waves more toward its loose end. */
+function flag(b, soft, x, y, dir) {
   const T = .85, L = 2.75, D = 1.8, S = 9, R = 13, cT = Math.cos(T), sT = Math.sin(T);
   b.at({ x, y, rx: T }, () => {
     b.paint(PAL.ochre, { gloss: .3 }).cyl({ r: .075, r2: .055, h: 3.5, seg: 8 }); b.ball({ r: .14, y: 3.58, seg: 8, rows: 5 });
     const P = (s, v) => { const sag = .6 * s * s + .1 * s; return [dir * (.06 + s * L), 3.3 - v * D - sag * cT, .2 * Math.sin(s * 8.2 + v * 1.1) * Math.min(1, s * 2.4) + sag * sT]; };
-    for (let r = 0; r < R; r++) for (let i = 0; i < S; i++) {
-      if (i < 4 && r < 7) b.paint(PAL.navy); else b.paint(r % 2 ? PAL.white : PAL.red);
-      const f = [P(i / S, r / R), P((i + 1) / S, r / R), P((i + 1) / S, (r + 1) / R), P(i / S, (r + 1) / R)]; b.face(f, [0, 0, 1]); b.face(f, [0, 0, -1]);
-    }
-    b.paint(PAL.white); for (let r = 0; r < 3; r++) for (let i = 0; i < 4; i++) {
-      const [px, py, pz] = P((i + .5) / S, (1.2 + r * 2.3) / R); for (const s of [1, -1]) { const z = pz + s * .045, k = .085; b.face([[px - k, py, z], [px, py - k, z], [px + k, py, z], [px, py + k, z]], [0, 0, s]); }
-    }
+    soft(b, (b) => {
+      for (let r = 0; r < R; r++) for (let i = 0; i < S; i++) {
+        if (i < 4 && r < 7) b.paint(PAL.navy); else b.paint(r % 2 ? PAL.white : PAL.red);
+        const f = [P(i / S, r / R), P((i + 1) / S, r / R), P((i + 1) / S, (r + 1) / R), P(i / S, (r + 1) / R)]; b.face(f, [0, 0, 1]); b.face(f, [0, 0, -1]);
+      }
+      b.paint(PAL.white); for (let r = 0; r < 3; r++) for (let i = 0; i < 4; i++) {
+        const [px, py, pz] = P((i + .5) / S, (1.2 + r * 2.3) / R); for (const s of [1, -1]) { const z = pz + s * .045, k = .085; b.face([[px - k, py, z], [px, py - k, z], [px + k, py, z], [px, py + k, z]], [0, 0, s]); }
+      }
+    }, (u) => { const k = Math.max(0, Math.abs(u) - .06) / L; return [.15 * k * k, .06 * k, -5 * k]; });
   });
   b.paint(PAL.soot); b.box({ w: .36, h: .6, d: .9, x, y: y - .28, z: -.18, ch: .06 });
 }
@@ -191,11 +201,13 @@ const TRADE = {
     b.paint(PAL.cab, { gloss: .45 }); for (const [x, y] of [[-.75, -.92], [.75, -.92], [0, -1.3]]) b.ball({ r: .44, x, y, seg: 14, rows: 8 });
   },
 };
-/** Bracket with a trade sign on it, hung `out` metres from the wall. */
-function trade(b, x, y, kind, out = 1.6) {
+/** Bracket with a trade sign on it, hung `out` metres from the wall. In a gust the sign swings a few centimetres on its hangers. */
+function trade(b, soft, x, y, kind, out = 1.6) {
   b.paint(PAL.soot, { gloss: .1 }); b.box({ w: .12, h: .12, d: out + .75, x, y, z: (out + .75) / 2, ch: .02 }); b.box({ w: .4, h: 1.3, d: .12, x, y: y - .1, z: .06, ch: .03 });
   b.tube([[x, y + 1.05, .1], [x, y + .75, out * .5], [x, y + .1, out + .55]], .045, 5); b.ball({ r: .12, x, y: y + .06, z: out + .8, seg: 8, rows: 5 });
-  b.at({ x, y: y - .02, z: out, ry: -HALF }, () => { b.paint(PAL.soot); if (kind !== 'balls' && kind !== 'cup') for (const s of [-.3, .3]) b.box({ w: .07, h: .66, d: .07, x: s, y: -.6 }); TRADE[kind](b); });
+  b.at({ x, y: y - .02, z: out, ry: -HALF }, () => soft(b, (q) => {
+    q.paint(PAL.soot); if (kind !== 'balls' && kind !== 'cup') for (const s of [-.3, .3]) q.box({ w: .07, h: .66, d: .07, x: s, y: -.6 }); TRADE[kind](q);
+  }, (u, v) => [Math.max(0, -v) * .022, 0]));
 }
 
 function barberPole(b, x, y) {
@@ -290,6 +302,7 @@ export function build(ctx) {
   const groups = new Map(), lit = [new Builder(), new Builder(), new Builder()], D = ctx.wallDecals;
   /** Work in the frame of a spot. One mesh per block and side of the avenue. */
   const on = (s, fn) => { const k = (s.x < 0 ? 'w' : 'e') + Math.round(s.z / 80); if (!groups.has(k)) groups.set(k, new Builder()); const b = groups.get(k); b.at(s, () => fn(b)); };
+  const softs = new Soft(ctx, 'soft-shops'), soft = (b, draw, weight) => softs.draw(b.M, draw, weight);
   /** Printed art in frame t inside whatever frame b is in now. */
   const print = (b, t, w, h, art, opt) => { b.push(t); D.place(b.M.clone(), w, h, art, opt); b.pop(); };
   /** Chasing bulb facing +z of t: a dead lamp in the wall, and a burning one in one of three meshes that take turns. */
@@ -401,9 +414,9 @@ export function build(ctx) {
       print(b, { y: y + .6, z: .83 }, w, 1.2, D.art('shop:' + key, Math.round(w * 130), 156, (g, pw, ph) => fasciaArt(g, pw, ph, S, seed)), { glow: .14 });
       if (crest) b.at({ y: y + 1.28, z: .5 }, () => fan(b, .95, S[3], S[2], PAL.lamp));
       for (let i = 0; i < lamps; i++) gooseneck(b, w * ((i + .5) / lamps - .5), y + 1.3, .75);
-      if (awn) barrel(b, -w / 2 + .1, w / 2 - .1, y - .12, Math.max(3.42, y - 1.45), awn[0], awn[1]);
+      if (awn) barrel(b, soft, -w / 2 + .1, w / 2 - .1, y - .12, Math.max(3.42, y - 1.45), awn[0], awn[1]);
       if (neon) neonSign(b, neon[1], 2.2, neon[0], neon[2] || R, y - .05);
-      if (sign) trade(b, sign[1], y + 1.2, sign[0]);
+      if (sign) trade(b, soft, sign[1], y + 1.2, sign[0]);
     });
   }
   /** Bent-tube lettering on a dark panel in front of the glass, hung on two rods from the fascia box at height `top`. Lines are stacked from the top. */
@@ -449,7 +462,7 @@ export function build(ctx) {
   shop(spot('palace', 3, 7), 'bagels', 4.6, { awn: [N, C] });
   shop(spot('e47', 3, 9), 'repair', 5, { lamps: 3, sign: ['shoe', 5.55] }); // above the building's own awnings (top y 4.97); the shoe hangs between two of them
   shop(spot('e47', 3, 52), 'news', 5, { lamps: 2 });
-  on(spot('miller', 3, 9.5), (b) => trade(b, 0, 4.7, 'shoe', 1.5));
+  on(spot('miller', 3, 9.5), (b) => trade(b, soft, 0, 4.7, 'shoe', 1.5));
   // Cross streets.
   shop(side('paramount', 2, -51.5), 'bagels', 5, { awn: [R, W], lamps: 2 });
   shop(side('astor', 0, -24), 'flowers', 5.45, { awn: [B, W], lamps: 2 });
@@ -475,7 +488,7 @@ export function build(ctx) {
     [side('marriott', 0, -37), 9, 1], [side('marriott', 0, -25), 9, -1], [side('palace', 2, 53.25), 9, -1], [side('palace', 2, 27.75), 9, 1],
     [side('paramount', 2, -41), 8.6, 1], [side('b1500', 2, 66), 8.8, 1], [side('b1500', 2, 75), 8.8, 1], [side('ms1585', 0, -84), 9, 1],
     [spot('b1540', 3, 58.6), 8.9, 1], [spot('e47', 3, 59), 8.8, 1],
-  ]) on(s, (b) => flag(b, 0, y, dir));
+  ]) on(s, (b) => flag(b, soft, 0, y, dir));
 
   // -------------------------------------------------------------- window air conditioners
   // Each wall's window grid as its facade() draws it: sill height, floor height, bay width, shift into one sash, then [bay, floor].
@@ -496,8 +509,9 @@ export function build(ctx) {
 
   // Painted bills and drawn ones by turns. The painted ones keep their own 720 x 1024 pixels: you can stand right in front of them.
   const drawn = POSTERS.map((draw, i) => D.art('bill:' + i, 336, 480, (g, w, h) => { draw(g, w, h); streak(g, w, h, 951 + i, .16); }));
-  const painted = ['bakker-bill', 'allowed-bill', 'stroop-bill', 'steko-bill'].map((name, i) => { const img = take(name); return img && D.art('bill:' + name, 720, 1024, (g, w, h) => { g.drawImage(img, 0, 0, w, h); streak(g, w, h, 961 + i, .09); }); });
-  const sheets = [painted[0], drawn[0], painted[1], painted[3], drawn[1], painted[2]].filter(Boolean); if (sheets.length < 4) sheets.push(drawn[2]);
+  const painted = ['bakker-bill', 'allowed-bill', 'stroop-bill', 'steko-bill', 'laxi-bill'].map((name, i) => { const img = take(name); return img && D.art('bill:' + name, 720, 1024, (g, w, h) => { g.drawImage(img, 0, 0, w, h); streak(g, w, h, 961 + i, .09); }); });
+  // In this order every hoarding below gets the Laxi bill once.
+  const sheets = [painted[0], drawn[0], painted[1], painted[4], painted[3], drawn[1], painted[2]].filter(Boolean); if (sheets.length < 4) sheets.push(drawn[2]);
   function hoarding(s, w, first, hex) {
     on(s, (b) => {
       b.paint(hex); const n = Math.round(w / 1.24), pw = w / n; for (let i = 0; i < n; i++) b.box({ w: pw - .03, h: 2.5, d: .14, x: -w / 2 + (i + .5) * pw, y: CURB, z: .31, ch: .025 });
@@ -511,6 +525,7 @@ export function build(ctx) {
   // --------------------------------------------------------------
 
   for (const [k, b] of groups) ctx.add('storefronts-' + k, b, { cast: !ctx.low });
+  softs.done({ cast: !ctx.low });
   const lamps = lit.map((b, i) => ctx.add('running-lamps-' + i, b));
   ctx.tick((t) => { const off = Math.floor(t * 2.5) % 3; lamps.forEach((m, i) => { if (m) m.visible = i !== off; }); }); // two in three burn; the dark one walks along
 }
