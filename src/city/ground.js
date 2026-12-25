@@ -1,5 +1,6 @@
 // THE FLOOR. Asphalt, granite kerbs, concrete flags, and the grey paver plaza that Broadway became.
 // Heights match groundY() in layout.js: roads 0, everything else CURB.
+import * as THREE from 'three';
 import { AVE, BUILDINGS, CURB, FAR_Z, LANES, SLOPE, STREETS, crossZ } from '../layout.js';
 import { Builder, mix, rng } from '../kit.js';
 import { PAL } from '../style.js';
@@ -66,6 +67,34 @@ function minus(P, holes) {
 // Rectangle of width w around the segment a-b.
 const strip = (ax, az, bx, bz, w) => { const l = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / l * w / 2, nz = (bx - ax) / l * w / 2; return [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]]; };
 const disc = (x, z, r, n = 12) => Array.from({ length: n }, (_, i) => [x + Math.cos(i / n * Math.PI * 2) * r, z + Math.sin(i / n * Math.PI * 2) * r]);
+
+/** The lids. Each lies still until a wheel hits it, then rocks on its rim for a second: at most 1.5 cm up on the far side, never into the road. */
+/** What moves the lids. streetlife.js registers it, after the traffic has reported where it is this frame. */
+export const LIDS = { tick: null };
+function rattle(ctx, lids) {
+  const R = .34, b = new Builder(); b.paint(PAL.umber, { k: .8, gloss: .3 }); b.cyl({ r: R, h: .023, y: -.008, seg: 14 });
+  b.paint(PAL.granite, { k: .8, gloss: .35 }); for (const o of [-.6, -.2, .2, .6]) { const l = Math.sqrt(1 - o * o) * R * .84; b.quad([-l, .019, o * R - .022], [l, .019, o * R - .022], [l, .019, o * R + .022], [-l, .019, o * R + .022], [0, 1, 0]); }
+  const m = new THREE.InstancedMesh(b.geometry(), ctx.paintMat, lids.length); m.name = 'lids'; m.frustumCulled = false; m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); ctx.scene.add(m);
+  const o = new THREE.Object3D(), put = (l, i) => {
+    // Rocks between two edges; whichever way it tips, the low edge stays where it lay.
+    const w = .014 * l.e * Math.sin(l.n * 46), v = .008 * l.e * Math.sin(l.n * 31 + 1), k = l.r / R;
+    o.position.set(l.x, (Math.abs(w) + Math.abs(v)) * l.r, l.z); o.rotation.set(w, 0, v); o.scale.set(k, 1, k); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+  };
+  lids.forEach(put);
+  LIDS.tick = (t, dt, camera) => {
+    const H = ctx.hazards, c = camera.position; let moved = false;
+    for (let i = 0; i < lids.length; i++) {
+      const l = lids[i]; let on = false;
+      if (H && Math.abs(l.z - c.z) < 70 && Math.abs(l.x - c.x) < 70) for (let j = 0; j < H.length; j++) {
+        const h = H[j]; if (!(Math.abs(h.v) > 1.5)) continue; const dx = l.x - h.x, dz = l.z - h.z; if (dx * dx + dz * dz > 64) continue;
+        const s = Math.sin(h.yaw || 0), k = Math.cos(h.yaw || 0); if (Math.abs(dx * s + dz * k) < (h.hl || 2) && Math.abs(dx * k - dz * s) < (h.hw || .9)) { on = true; break; }
+      }
+      if (on && !l.a) l.e = 1; l.a = on ? 1 : 0; // the front wheels wake it; it settles while the car is still over it
+      if (l.e > 0) { l.n += dt; l.e = l.e < .02 ? 0 : l.e * Math.exp(-dt * 3.2); if (!l.e) l.n = 0; put(l, i); moved = true; }
+    }
+    if (moved) m.instanceMatrix.needsUpdate = true;
+  };
+}
 
 export function build(ctx) {
   const rnd = rng(4207), pick = (a, b) => a + (b - a) * rnd();
@@ -207,10 +236,9 @@ export function build(ctx) {
     patch(-34 - i * 5, s.z + 1.9, pick(3, 6), 2, .78); patch(40 + i * 5, s.z - 2, pick(2.4, 5), 1.7, .8);
     seam(-72, s.z + .1, 1.8, 0, 20); seam(58, s.z + .1, 1.8, 0, 18); seam(18, s.z + 2.4, 1.6, 0, 9);
   });
-  // Manholes: iron rim, plate, and a raised tread.
-  const manhole = (x, z, r = .34) => {
-    lay(disc(x, z, r + .15, 14), .009, TAR, { gloss: .1 }); lay(disc(x, z, r + .05, 14), .012, PAL.granite, { k: .72, gloss: .25 }); lay(disc(x, z, r, 14), .015, PAL.umber, { k: .8, gloss: .3 });
-    for (const o of [-.6, -.2, .2, .6]) { const l = Math.sqrt(1 - o * o) * r * .84; lay(rect(x - l, z + o * r - .022, x + l, z + o * r + .022), .019, PAL.granite, { k: .8, gloss: .35 }); }
+  // Manholes: iron rim, and a loose lid with a raised tread that clatters when something drives over it.
+  const lids = [], manhole = (x, z, r = .34) => {
+    lay(disc(x, z, r + .15, 14), .009, TAR, { gloss: .1 }); lay(disc(x, z, r + .05, 14), .012, PAL.granite, { k: .72, gloss: .25 }); lids.push({ x, z, r, e: 0, a: 0, n: 0 });
   };
   STREETS.forEach((s, i) => {
     manhole(-2.1, s.z + 2.2); manhole(2.4, s.z - 1.4, .38);
@@ -218,6 +246,7 @@ export function build(ctx) {
     manhole(-27 - (i * 9) % 20, s.z - (s.n === 42 ? .75 : .6)); // 42nd has a double yellow line in the middle
     manhole(31 + (i * 11 + 3) % 24, s.z + (s.n === 42 ? .8 : .7)); // offsets keep the lids off the crosswalk paint
   });
+  rattle(ctx, lids);
   // Gutter drains, long side along the kerb.
   const drain = (x, z, w, d) => {
     lay(rect(x - w / 2, z - d / 2, x + w / 2, z + d / 2), .010, PAL.granite, { k: .7, gloss: .2 }); const n = 6, along = d > w;

@@ -4,8 +4,10 @@
 //   playBriefing({ ctx, seed, targetKind, onDone }) -> { update(t, dt, camera), skip(), client, display, vague, length }
 //     The room is built on first use and kept as ctx.bunker. onDone is called once, on white daylight, after which the room is hidden.
 //
-// Grammar: a wide that sets the room, the door and the entrance, a cut away while he crosses, medium shots and hands, over his
-// shoulder to the picture, the target, his face again, a last look, the door. Cameras stay on one side of the line he looks along.
+// Grammar: the door and the entrance, what he does with himself, over his shoulder to the picture he points at, the target, his face
+// again, a last look, the door. Cameras stay on one side of the line he looks along. About twenty seconds: every scene is written at
+// full length (the acts in clients.js, the entrances in entrances.js) and then cut to half of it, on movement. Between two shots he may
+// have moved on; within a shot nobody hurries.
 import * as THREE from 'three';
 import { rng } from '../kit.js';
 import { PEOPLE } from '../people.js';
@@ -24,19 +26,25 @@ const ease = (k) => { k = clamp(k); return k * k * k * (k * (k * 6 - 15) + 10); 
 const glide = (k) => { k = clamp(k); return lerp(k, k * k * (3 - 2 * k), .7); };          // moves that are already under way at the cut
 const turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const HEAD = ['head', 'neck'], HANDS = [['rHand', 'rightHand', 'handR'], ['lHand', 'leftHand', 'handL']];
-const PUSHED = /^slidePhoto/, OWN_TURN = /^(turnAway|away|turnBack)$/, ON_CHAIR = /^sit$|^seated$|Seated$|^standUp$/;
+const PUSHED = /^slidePhoto/, OWN_TURN = /^(turnAway|away|turnBack)$/, ON_CHAIR = /^sit$|^seated$|Seated$|^standUp$/, POINTS = /^point/;
+const PLAIN = /^(stand|stare|glance|idle|look)$/, WHOLE = /^polishGlasses$/;             // says little by itself; must never be cut into
+// A 2 or 3 behind a name is another way of doing the same thing. Everything here asks for the plain name, so that a new variant is treated like the first.
+const PLAINLY = new Map(), base = (n) => { let b = PLAINLY.get(n); if (b === undefined) PLAINLY.set(n, b = n.replace(/\d(?=Seated$|$)/, '').replace(/^seatedSeated$/, 'seated').replace(/^drum/, 'tap')); return b; };
+/** The nerd has his glasses between his fingers: until the clip is over nothing else may move his head or his arms. */
+const glassy = (id, n) => /^(polish|adjust)Glasses|^straighten$/.test(n) || (id === 'nerd' && base(n) === 'fidget');
+const HANDY = /^(cuffs|gloves|knuckles|slidePhoto|caneTap|tap)/, MEETS_EYES = /^(stand|stare|stareSeated|leaning|seated|idle)$/; // played with the hands; he looks at the players
+/** Where a clip is entered when we cut to it: past the moment in which nothing has happened yet. */
+const IN = { slidePhoto: .17, lean: .14, turnBack: .12, sit: .13, turnAway: .06, checkDoor: .10, nod: .05, nodSeated: .05, knuckles: .08, scar: .08, cuffs: .08, gloves: .10, fidget: .06, caneTap: .15, pace: .04, polishGlasses: .02, adjustGlasses: .03, refuse: .05, point: .13, pointRight: .13, pointAhead: .13 }, inOf = (n) => IN[n] ?? IN[base(n)] ?? 0;
+/** The phase at which the hand has let go of the card on the table. */
+const GONE = { slidePhoto: .77, slidePhoto2: .80, slidePhoto3: .75 }, goneOf = (n) => GONE[n] ?? .80;
+const AIM = [.35, .70]; // when a pointing arm is out, for a clip that does not say so itself
+const PACE = 1.08, WHOLE_PACE = 1.12, LEAVE = 1.65;
 const actors = new WeakMap(); // room -> Map(client id -> Actor), so a client is only built once
 
 // ───────────────────────── walking through the room ─────────────────────────
-/** Way round the table between two marks. */
+/** From the door to a mark, round the left end of the table with room for a hip. */
 function route(a, b) {
-  const side = (p) => (p.z > 2.4 ? 'D' : p.x < -1.95 ? 'L' : p.x > 1.95 ? 'R' : p.z < -1.2 ? 'B' : 'F'), A = side(a), B = side(b), P = [[a.x, a.z]];
-  if (A === 'D') { P.push([-1.58, 3.7], [-2.20, 2.0]); if (B !== 'L' || b.z < 0) P.push([-2.52, .55]); if (B === 'B' || B === 'R') P.push([-2.42, -1.25]); if (B === 'R') P.push([-1.6, -1.80], [1.5, -1.80]); }
-  else if (A !== B) {
-    if (A === 'L' && a.z > -.9) P.push([-2.45, -1.25]); if (A === 'R') P.push([2.40, -1.55]);
-    if ((A === 'L' && B === 'R') || (A === 'R' && B === 'L')) P.push([0, -1.85]);
-    if (B === 'L' && b.z > -.9) P.push([-2.45, -1.25]); if (B === 'R') P.push([2.40, -1.55]);
-  } else if (A === 'L' && Math.abs(a.z - b.z) > 1) P.push([-2.50, (a.z + b.z) / 2]);
+  const left = b.x < -1.95, P = [[a.x, a.z], [-1.58, 3.7], [-2.20, 2.0]]; if (!left || b.z < 0) P.push([-2.54, .50]); if (!left) { P.push([-2.44, -1.05], [-2.24, -1.62]); if (b.z > -2.3) P.push([-1.55, -1.80]); } if (b.x > 1.95) P.push([1.45, -1.70], [2.30, -1.56]);
   P.push([b.x, b.z]); const out = P.filter((p, i) => i === 0 || Math.hypot(p[0] - P[i - 1][0], p[1] - P[i - 1][1]) > .25 || i === P.length - 1);
   const C = new THREE.CatmullRomCurve3(out.map((p) => new THREE.Vector3(p[0], 0, p[1])), false, 'centripetal'); C.arcLengthDivisions = 160; return C;
 }
@@ -77,6 +85,7 @@ const SHOTS = {
   medium: (S, u, o) => { const k = ease(u); round(S, o, mv(.62, .34, k), mv(1.95, 1.62, k), S.head.y - .06); o.look.y -= .13; o.fov = mv(31, 28, k); },
   low: (S, u, o) => { const k = glide(u); round(S, o, mv(.26, .50, k), mv(1.95, 1.80, k), 1.12); o.look.y -= .06; o.fov = mv(35, 32, k); },
   profile: (S, u, o) => { const k = glide(u); round(S, o, mv(1.28, 1.05, k), mv(2.35, 2.2, k), S.head.y - .02); o.look.y -= .10; o.fov = 21; },
+  specs: (S, u, o) => { const k = glide(u); round(S, o, mv(.36, .24, k), mv(1.34, 1.24, k), S.head.y - .03); o.look.y -= .14; o.fov = mv(34, 32, k); }, // face and both hands, for as long as he is busy with them
   hands: (S, u, o) => { const k = glide(u); round(S, o, mv(.80, .45, k), mv(1.02, .92, k), S.hands.y + mv(.24, .16, k), k, S.hands); o.fov = mv(27, 24, k); },
   wide: (S, u, o) => { const k = ease(u); o.pos.set(S.s * mv(1.85, 1.10, k), mv(1.50, 1.40, k), mv(2.75, 2.45, k)); o.look.set(lerp(S.body.x, S.F.pos.x, .35), 1.22, lerp(S.body.z, S.F.pos.z, .3)); o.fov = mv(43, 38, k); },
   close: (S, u, o) => { const k = ease(u); round(S, o, mv(.42, .30, k), mv(1.30, 1.10, k), S.head.y - .01); o.look.y -= .015; o.fov = mv(25, 21, k); },
@@ -91,7 +100,7 @@ const SHOTS = {
   drift: (S, u, o) => { const k = glide(u), F = S.F, f = mv(24, 21, k), d = fill(S, 22, .92); aroundPicture(S, o, S.l * mv(.04, .26, k), d, mv(-.05, .04, k)); o.look.y += F.h * mv(-.16, .20, k); o.fov = f; },
   // Out
   lastLook: (S, u, o) => { const k = ease(u); o.pos.set(lerp(S.body.x, 0, .3) + S.s * .28, 1.52, S.body.z < -1.2 ? mv(1.05, .62, k) : Math.min(2.6, S.body.z + mv(2.5, 2.1, k))); o.look.copy(S.head); o.look.y -= .05; o.fov = mv(27, 21, k); },
-  leave: (S, u, o) => { const k = u * u * (1.6 - .6 * u); o.pos.set(mv(.15, -1.50, ease(u * 1.25)), 1.58, mv(1.75, 4.55, k)); o.look.set(mv(-1.15, -1.55, ease(u * 1.6)), mv(1.36, 1.42, u), 8.2); o.fov = mv(38, 47, k); },
+  leave: (S, q, o) => { const u = lerp(.40, 1, q), k = u * u * (1.6 - .6 * u); /* already on our way when we cut to it */ o.pos.set(mv(.15, -1.50, ease(u * 1.25)), 1.58, mv(1.75, 4.55, k)); o.look.set(mv(-1.15, -1.55, ease(u * 1.6)), mv(1.36, 1.42, u), 8.2); o.fov = mv(38, 47, k); },
 };
 /** On an arc round the middle of the picture; angle 0 is straight in front of it. */
 function aroundPicture(S, o, a, d, lift) {
@@ -110,57 +119,106 @@ function dodge(S, shot, o, inside) {
   S.dodge = best;
 }
 
-// Seven ways to cut it. pre = him, before the picture comes on; post = after we have seen the target.
+// Seven ways to cut it. open, enter = the plain way in; pre = him, before the picture comes on; show = him with the picture, the picture; post = after we have seen the target.
 const CUTS = [
-  { open: 'crane', enter: 'across', away: 'files', pre: ['medium', 'hands', 'low'], show: ['shoulder', 'pushIn'], post: ['close', 'both', 'hands', 'wide'] },
-  { open: 'puddle', enter: 'doorFrame', away: 'hanging', pre: ['low', 'profile', 'hands'], show: ['shoulder', 'slide'], post: ['listen', 'drift', 'medium', 'close'] },
-  { open: 'tableTop', enter: 'steps', away: 'wheel', pre: ['wide', 'close', 'hands'], show: ['both', 'pushIn'], post: ['medium', 'drift', 'low', 'listen'] },
-  { open: 'farWall', enter: 'chairs', away: 'mug', pre: ['profile', 'medium', 'hands'], show: ['wide', 'pushIn'], post: ['both', 'close', 'shoulder', 'listen'] },
-  { open: 'lampFirst', enter: 'behindHim', away: 'files', pre: ['medium', 'listen', 'low'], show: ['shoulder', 'drift'], post: ['close', 'hands', 'both', 'medium'] },
-  { open: 'puddle', enter: 'across', away: 'mug', pre: ['hands', 'low', 'medium'], show: ['both', 'slide'], post: ['shoulder', 'close', 'profile', 'wide'] },
-  { open: 'crane', enter: 'steps', away: 'hanging', pre: ['close', 'wide', 'profile'], show: ['shoulder', 'pushIn'], post: ['medium', 'drift', 'close', 'hands'] },
+  { open: 'crane', enter: 'across', pre: ['medium', 'hands', 'low'], show: ['shoulder', 'pushIn'], post: ['close', 'both', 'hands', 'wide'] },
+  { open: 'puddle', enter: 'doorFrame', pre: ['low', 'profile', 'hands'], show: ['shoulder', 'slide'], post: ['listen', 'drift', 'medium', 'close'] },
+  { open: 'tableTop', enter: 'steps', pre: ['wide', 'close', 'hands'], show: ['both', 'pushIn'], post: ['medium', 'drift', 'low', 'listen'] },
+  { open: 'farWall', enter: 'chairs', pre: ['profile', 'medium', 'hands'], show: ['wide', 'pushIn'], post: ['both', 'close', 'shoulder', 'listen'] },
+  { open: 'lampFirst', enter: 'behindHim', pre: ['medium', 'listen', 'low'], show: ['shoulder', 'drift'], post: ['close', 'hands', 'both', 'medium'] },
+  { open: 'puddle', enter: 'across', pre: ['hands', 'low', 'medium'], show: ['both', 'slide'], post: ['shoulder', 'close', 'profile', 'wide'] },
+  { open: 'crane', enter: 'steps', pre: ['close', 'wide', 'profile'], show: ['shoulder', 'pushIn'], post: ['medium', 'drift', 'close', 'hands'] },
 ];
 const KINDS = ['hologram', 'projector', 'tv4k', 'tvSmall', 'tvOld', 'photos'];
 
 // ───────────────────────── the film ─────────────────────────
+/** Where he stands and how he is turned when he points at `aim`: the arm on that side, straight out, feet and hips round far enough that it never crosses his chest, as open to the players as that allows. */
+function stance(B, who, m, aim, coin, side) {
+  const Q = (CAST && CAST.POINT) || { left: 1, right: -1, ahead: -.10 }, has = (c) => c in who.clips, cane = who.hand > 0, arms = []; // the one who leans on a cane has the other arm free
+  const N = side || { left: 'point', right: 'pointRight', ahead: 'pointAhead' }, add = (clip, arm, q) => { if (has(clip)) arms.push([who.clips[clip].arm || arm, clip, q]); };
+  add(N.left, 'l', Q.left); if (!cane) add(N.right, 'r', Q.right); add(N.ahead, cane ? 'l' : 'r', Q.ahead);
+  if (!arms.length) arms.push(['l', '', .7], ['r', '', -.7]);
+  const room = (x, z, r) => !B.free || B.free(x, z, r), G = B.marks.players; let best = null, low = 1e9;
+  for (const ring of [0, .18, .36, .55, .75]) for (let i = 0; i < (ring ? 12 : 1); i++) {
+    const x = m.x + Math.sin(i / 12 * PI * 2) * ring, z = m.z + Math.cos(i / 12 * PI * 2) * ring; if (ring && (!room(x, z, .27) || z > -1.2 && m.z < -1.2)) continue; // stays on his own side of the table
+    const d = Math.hypot(aim.x - x, aim.z - z), w = Math.atan2(aim.x - x, aim.z - z), eyes = Math.atan2(G.x - x, G.z - z);
+    for (const [arm, clip, q] of arms) {
+      const yaw = w - q, cost = ring * 1.3 + Math.max(0, 1.30 - d) * 5 + Math.abs(turn(eyes, yaw)) * .5 + (base(clip) === 'pointAhead' ? .12 : 0) + (room(x, z, .24) ? 0 : .5) + (arm === (coin > 0 ? 'l' : 'r') ? 0 : .03);
+      if (cost < low) { low = cost; best = { x, y: 0, z, yaw: Math.atan2(Math.sin(yaw), Math.cos(yaw)), arm, clip }; }
+    }
+  }
+  return best;
+}
+
 /** plain = without a staged entrance: in through the door and across the room. */
 function plan(seed, B, clients, plain = false) {
   const r = rng((seed | 0) + 7919); for (let i = 0; i < 6; i++) r();
   const ids = Object.keys(clients), pick = (a) => a[Math.floor(r() * a.length) % a.length], id = pick(ids), who = clients[id], act = Math.floor(r() * who.acts.length) % who.acts.length;
   const kind = pick(KINDS), slot = Math.floor(r() * 4) % 4, cut = pick(CUTS), coin = r() < .5 ? 1 : -1, v = r();
-  const side = kind === 'projector' && slot === 1 ? -1 : coin, aside = kind === 'projector' && slot === 2 && cut.away === 'files' ? 'mug' : cut.away; // the projector itself would stand in front of the lens
+  const side = kind === 'projector' && slot === 1 ? -1 : coin; // the projector itself would stand in front of the lens
   const vague = kind === 'photos' ? (v < .35 ? 0 : v < .7 ? .5 : .85) : kind === 'hologram' ? (v < .7 ? 0 : .45) : v < .62 ? 0 : v < .86 ? .4 : .75;
-  // The act, item by item, with the walks between marks put in.
   const M = B.marks, markOf = (k) => (typeof k === 'number' ? M.client[((k % M.client.length) + M.client.length) % M.client.length] : k === 'door' ? { ...M.door, yaw: PI } : k === 'table' ? M.client[0] : k && typeof k === 'object' ? { x: k.x, z: k.z, y: 0, yaw: k.yaw || 0 } : null);
   const has = (c) => c in who.clips, rest = ['stand', 'idle', 'look'].find(has) || Object.keys(who.clips)[0], step = who.stride || 1.4, speed = clamp(step / ((has('walk') && who.clips.walk.dur) || 1.1), .85, 1.6);
-  const items = (who.acts[act] && who.acts[act].length ? who.acts[act] : [{ clip: rest, dur: 12 }]).map((i) => ({ clip: has(i.clip) ? i.clip : rest, dur: Math.max(1, i.dur || 3), mark: markOf(i.mark), look: i.look || 'players', side: i.side || null }));
-  let at = items[0].mark || M.client[0]; const first = at, open = 5.0 + r() * .8, enter = open - .35; // he is in the doorway when we cut to him
-  const way = route(M.outside, first), len = way.getLength(), full = len / speed, skipAt = open + 3.4 + r() * .5, away = 2.0 + r() * .5;
-  // While we look at something else he covers the rest of the room, so the entrance never drags.
-  // Most of the time the entrance is one of the four in entrances.js that belong to this client; then the act and its shots simply follow on from it.
-  const entry = plain ? null : planEntrance({ id, act, r, who, B, first, firstClip: items[0].side ? null : items[0].clip, kind, slot, aside: { name: aside, fn: SHOTS[aside] } });
-  const arrive = entry ? entry.arrive : Math.max(skipAt + away + 1.1, Math.min(enter + full, skipAt + away + 1.5)), walks = entry ? [] : [{ t0: enter, t1: arrive, way, len, speed, from: PI, to: first.yaw, cutAt: skipAt + away * .5 }], beats = [];
-  let t = arrive; const limit = 24;
+  const items = (who.acts[act] && who.acts[act].length ? who.acts[act] : [{ clip: rest, dur: 12 }]).map((i) => ({ clip: has(i.clip) ? i.clip : rest, dur: Math.max(1, i.dur || 3), mark: markOf(i.mark), look: i.look || 'players', alts: i.alts || [] }));
+  let at = items[0].mark || M.client[0]; for (const i of items) at = i.mark = i.mark || at;
+  // Which of the ways to do each thing it is tonight. A stream of numbers of its own, so that everything else about the film stays what the seed says.
+  const w = rng((seed | 0) + 40503); for (let i = 0; i < 5; i++) w(); const VARY = (CAST && CAST.VARIANTS) || {}, oneOf = (a) => a[Math.floor(w() * a.length) % a.length], anyOf = (n) => oneOf([n, ...(VARY[n] || [])].filter(has)), names = new Set(items.map((i) => i.clip));
+  const paces = (n, m) => { if (!B.free) return true; const l = n === 'pace2' ? -1 : 1, c = Math.cos(m.yaw), s = Math.sin(m.yaw); return [[.45, .20], [.68, .06], [.45, -.06]].every(([x, z]) => B.free(m.x + l * x * c + z * s, m.z - l * x * s + z * c, .25)); }; // room on that side for a walk up and down
   for (const i of items) {
-    if (t - arrive > limit) break; const m = i.mark || at;
-    if (Math.hypot(m.x - at.x, m.z - at.z) > .3) { const w = route(at, m), l = w.getLength(), T = l / (speed * .88) + .55; walks.push({ t0: t, t1: t + T, way: w, len: l, speed, from: at.yaw, to: m.yaw, cutAt: -1 }); t += T; at = m; }
-    beats.push({ t0: t, t1: t + i.dur, clip: i.clip, look: i.look, mark: at, side: i.side, aim: null }); t += i.dur;
+    let ways = [i.clip, ...i.alts].filter((n) => has(n) && (n === i.clip || !names.has(n))); if (base(i.clip) === 'pace') { const ok = ways.filter((n) => paces(n, i.mark)); if (ok.length) ways = ok; }
+    i.clip = oneOf(ways); names.add(i.clip); i.kind = base(i.clip);
   }
-  if (entry) beats[0].begun = entry.begun;
-  if (t - arrive < 13) { beats.push({ t0: t, t1: arrive + 13, clip: rest, look: 'players', mark: at }); t = arrive + 13; }
-  const over = Math.min(t, arrive + limit + 3);
-  let on = null; for (const b of beats) if (b.look === 'display' && b.t0 - arrive > 1.8 && b.t0 < over - 7) { on = b.t0; break; } if (on == null) on = arrive + (over - arrive) * .40; on = clamp(on, arrive + 2.4, over - 7);
 
-  // Cutting: evenly breathing lengths, nudged onto the moment he starts something.
-  const shots = [], cutTimes = beats.map((b) => b.t0 + .14), put = (name, a, b) => shots.push({ name, fn: SHOTS[name], t0: a, t1: b });
-  const run = (names, a, b, want) => { const n = clamp(Math.round((b - a) / want), 1, names.length); let x = a; for (let i = 0; i < n; i++) { let y = i === n - 1 ? b : a + (b - a) * (i + 1 + (r() - .5) * .22) / n; if (i < n - 1) for (const c of cutTimes) if (Math.abs(c - y) < .7 && c - x > 1.7 && b - c > 1.7) { y = c; break; } put(names[i], x, y); x = y; } };
-  const shy = beats.some((b) => /point|hand|phone|sit|smoke|coin|paper|case|glove/i.test(b.clip)); const pre = cut.pre.slice(); if (shy && pre.includes('hands')) { pre.splice(pre.indexOf('hands'), 1); pre.splice(1, 0, 'hands'); }
-  if (entry) { shots.push(...entry.shots); if (entry.pre in SHOTS) { const i = pre.indexOf(entry.pre); if (i >= 0) pre.splice(i, 1); pre.unshift(entry.pre); } }
-  else { put(cut.open, 0, open); put(cut.enter, open, skipAt); put(aside, skipAt, skipAt + away); }
-  run(pre, entry ? entry.cut : skipAt + away, on - .3, 3.5); const s1 = on + 2.3, s2 = Math.min(s1 + 4.6, over - 2.6); put(cut.show[0], on - .3, s1); put(cut.show[1], s1, s2);
-  const last = 2.9, end = over; if (end - last - s2 > 1.9) { run(cut.post, s2, end - last, 3.4); put('lastLook', end - last, end); } else put('lastLook', s2, end);
-  put('leave', end, end + 3.3);
-  return { entry, landed: false, id, who, act, kind, slot, side, vague, walks, beats, shots, on, arrive, open, passed: skipAt, end, stop: end + 3.3, rest, index: ids.indexOf(id) };
+  // ── the act: how long it would be, and what of it we show in half that time ──
+  let full = 0, was = items[0].mark; for (const i of items) { if (full > 24) break; const d = Math.hypot(i.mark.x - was.x, i.mark.z - was.z); if (d > .3) full += d * 1.25 / (speed * .88) + .55; full += i.dur; was = i.mark; }
+  const budget = clamp(full, 13, 27) * .5, len = (c, from = 0, to = 1, rate = PACE) => who.clips[c].dur * (to - from) / rate, item = (clip, like, look = 'players') => ({ clip, kind: base(clip), mark: like.mark, look, dur: who.clips[clip].dur }), glass = (i) => glassy(id, i.clip);
+  const said = items.findIndex((i) => POINTS.test(i.clip)), mid = said >= 0 ? said : items.findIndex((i) => i.look === 'display' || ON_CHAIR.test(i.clip)), sits = has('sit') && items.some((i) => i.kind === 'sit');
+  const card = !(kind === 'hologram' && slot === 0), usable = (i) => !ON_CHAIR.test(i.clip) && !POINTS.test(i.clip) && i.look !== 'display' && !/^(turnAway|away)$/.test(i.kind) && (card || !PUSHED.test(i.clip)); // the hologram stands where the photograph would have to go
+  const before = items.slice(0, mid < 0 ? items.length : mid).filter(usable), later = mid < 0 ? [] : items.slice(said >= 0 ? mid + 1 : mid), after = later.filter(usable); if (!before.length) before.push(item(anyOf(rest), items[0]));
+  const specs = before.find((i) => WHOLE.test(i.kind)), specsLate = !specs && after.find((i) => WHOLE.test(i.kind)), whole = specs || specsLate, need = whole ? len(whole.clip, 0, .94, WHOLE_PACE) : 0;
+  // What he ends on.
+  let post = []; const lean = later.find((i) => i.kind === 'lean'), off = later.find((i) => i.kind === 'turnAway'), chair = items.find((i) => i.kind === 'sit');
+  if (specsLate) post = [specsLate]; else if (sits && chair) post = [{ ...chair, then: anyOf(['stareSeated', 'seated'].find(has) || rest) }]; else if (off) post = [{ ...off, then: anyOf(has('away') ? 'away' : rest) }]; else if (lean) post = [{ ...lean, then: anyOf(has('leaning') ? 'leaning' : rest) }];
+  else { const nod = after.find((i) => i.kind === 'nod'); post = budget > 10.2 && after.length > 1 ? [after[0], nod && nod !== after[0] ? nod : after[after.length - 1]] : [nod || after[0] || item(anyOf(has('stare') ? 'stare' : rest), items[items.length - 1].kind === 'sit' ? items[0] : items[items.length - 1])]; }
+  const show0 = whole ? 1.7 : 1.9, show1 = whole ? 3.75 : clamp(budget * .36, 3.85, 4.6), busy = (i) => (glass(i) && !WHOLE.test(i.kind) ? len(i.clip, inOf(i.clip), .92) : 0), last = specsLate ? 0 : Math.max(specs ? 1.35 : 1.5, busy(post[post.length - 1])), tail = specsLate ? need : sits ? 3.3 : post.length > 1 ? last + Math.max(1.6, busy(post[0])) : budget > 10.2 && post[0].then ? 3.1 : last; // busy = a hand at the glasses gets the time it needs
+  const lead = Math.max(.3, budget - show0 - show1 - tail), W = lead + 1.05; // before the picture; the last steps of the entrance count as well
+  // What he begins with: something of his own rather than just standing there, and a second thing when there is time.
+  let opening = specs ? [specs] : [before[0]];
+  if (!specs) {
+    const own = before.filter((i) => !PLAIN.test(i.kind) && !PUSHED.test(i.clip) && !OWN_TURN.test(i.kind)); if (PLAIN.test(opening[0].kind) && own.length) opening = [own[0]]; if (PUSHED.test(opening[0].clip)) opening = [item(anyOf(rest), opening[0])];
+    const push = before.find((i) => PUSHED.test(i.clip)), other = before.filter((i) => i !== opening[0] && !PLAIN.test(i.kind) && !PUSHED.test(i.clip) && !glass(i)).pop(), own0 = glass(opening[0]) ? len(opening[0].clip, 0, .92) + .75 : 0;
+    if (push && W > Math.max(1.4, own0) + len(push.clip, inOf(push.clip), goneOf(push.clip))) opening.push(push); else if (other && W > Math.max(3.3, own0 + 1.5)) opening.push(other);
+  }
+  const first = opening[0].mark;
+
+  // ── the way in ──
+  const open0 = 5.0 + r() * .8, skip0 = 3.4 + r() * .5, away0 = 2.0 + r() * .5, open = open0 * .42, passed = open + skip0 * .62; // he is in the doorway when we cut to him
+  const entry = plain ? null : planEntrance({ id, act, r, who, B, first, firstClip: opening[0].clip, kind, slot });
+  const way = route(M.outside, first), arrive = entry ? entry.arrive : passed + 1.0 + away0 * .35, from = entry ? entry.cut : passed, walks = entry ? [] : [{ t0: open - .35, t1: arrive, way, len: way.getLength(), speed, from: PI, to: first.yaw, cutAt: passed }];
+  const on = arrive + Math.max(lead, specs ? need - .3 : 0, glass(opening[0]) && !specs ? len(opening[0].clip, 0, .92) - .3 + (opening.length < 2 ? 0 : PUSHED.test(opening[1].clip) ? len(opening[1].clip, inOf(opening[1].clip), goneOf(opening[1].clip)) : 1.5) : 0, 1.25 - (arrive - from)), s1 = on + show0, s2 = s1 + show1, end = s2 + tail;
+
+  // ── beats: what he does. cut = we cut to it, so he is simply there and in the middle of it ──
+  const beats = [], beat = (i, t0, t1, o = {}) => beats.push({ t0, t1, clip: i.clip, look: i.look, mark: i.mark, then: i.then || anyOf(rest), in: inOf(i.clip), glass: glassy(id, i.clip), rate: WHOLE.test(base(i.clip)) ? WHOLE_PACE : who.clips[i.clip].once ? PACE : 1, cut: true, begun: false, arm: null, face: i.mark.yaw, ...o });
+  let turnover = on; if (opening.length > 1) { const o = opening[1], c = who.clips[o.clip], all = c.once ? len(o.clip, inOf(o.clip)) : 9; turnover = PUSHED.test(o.clip) ? on - len(o.clip, inOf(o.clip), goneOf(o.clip)) : on - Math.min(all, (on - from) * .55, glass(opening[0]) ? 1.5 : 9); }
+  beat(opening[0], arrive, turnover, { cut: false, in: 0, begun: !!(entry && entry.begun) }); if (opening.length > 1) beat(opening[1], turnover, on);
+  const way3 = said >= 0 ? (/\d$/.exec(items[said].clip) || [''])[0] : oneOf(['', '2', '3'].filter((n) => has('point' + n)).concat(has('point') ? [] : [''])); // which of the three ways to point
+  beat({ clip: rest, look: 'display', mark: said >= 0 ? items[said].mark : first }, on, s2, { shows: true, side: { left: 'point' + way3, right: 'pointRight' + way3, ahead: 'pointAhead' + way3 } });
+  const half = post.length > 1 ? end - last : end; beat(post[0], s2, half); if (post.length > 1) beat(post[1], half, end);
+  const G = B.marks; for (const b of beats) { // the body follows the eyes a little; the clip itself does the rest
+    const q = b.look === 'table' ? G.table : b.look === 'players' ? G.players : null; if (q && !ON_CHAIR.test(b.clip) && !OWN_TURN.test(base(b.clip)) && base(b.clip) !== 'pace') b.face = b.mark.yaw + clamp(turn(b.mark.yaw, Math.atan2(q.x - b.mark.x, q.z - b.mark.z)), -.62, .62) * (b.look === 'table' ? .4 : .85);
+  }
+
+  // ── shots ──
+  const shots = entry ? entry.shots.slice() : [], put = (name, a, b) => shots.push({ name, fn: SHOTS[name], t0: a, t1: b }); if (!entry) { put(cut.open, 0, open); put(cut.enter, open, passed); }
+  const pre = cut.pre.filter((n) => n !== 'hands'); if (entry && entry.pre in SHOTS) { const i = pre.indexOf(entry.pre); if (i >= 0) pre.splice(i, 1); pre.unshift(entry.pre); }
+  const handy = (i, n) => (glass(i) ? 'specs' : HANDY.test(i.kind) ? 'hands' : n), till = opening.length > 1 ? turnover : on;
+  if (glass(opening[0])) { if (arrive - from > .95) { put(pre[0], from, arrive); put('specs', arrive, till); } else put('specs', from, till); if (till < on) put(handy(opening[1], pre[1] || 'medium'), till, on); } // the glasses come off, are rubbed and go back on under one steady eye
+  else if (opening.length > 1) { put(pre[0], from, turnover); put(handy(opening[1], pre[1] || 'medium'), turnover, on); }
+  else if (on - from > 3.4) { const m = from + (on - from) * (.44 + r() * .10); put(pre[0], from, m); put(handy(opening[0], pre[1] || 'close'), m, on); } else put(pre[0], from, on);
+  put(cut.show[0], on, s1); put(cut.show[1], s1, s2);
+  if (specsLate) put('specs', s2, end); else { if (tail - last > 1.1) put(glass(post[0]) ? 'specs' : cut.post.find((n) => /^(close|medium|low|listen|profile)$/.test(n)) || 'medium', s2, end - last); put(glass(post[post.length - 1]) ? 'specs' : 'lastLook', tail - last > 1.1 ? end - last : s2, end); }
+  put('leave', end, end + LEAVE);
+  return { entry, landed: false, shown: show0, id, who, act, kind, slot, side, vague, walks, beats, shots, on, lit: Math.max(0, on - .7), arrive, open, passed, end, stop: end + LEAVE, rest, index: ids.indexOf(id), sits: sits || !!(entry && /^(waiting|asleep)$/.test(entry.name)) };
 }
 
 export function playBriefing({ ctx, seed = 1, targetKind = 'man', onDone = () => {} }) {
@@ -175,16 +233,19 @@ export function playBriefing({ ctx, seed = 1, targetKind = 'man', onDone = () =>
   let lines = [];
 
   B.show(true); B.door.set(0, 0); B.door.day(0);
+  /** Eyes and arms back to the clip. */
+  let arm = null, solids = null; const let_ = () => { arm = null; if (!A) return; if (A.look) A.look(null, 1, 8); if (A.point) { A.point('l', null); A.point('r', null); } if (A.reach) { A.reach('l', null); A.reach('r', null); } };
+  /** The same at a cut, where nobody can see it happen: at rest at once. */
+  const drop = () => { let_(); if (A.eye) A.eye.k = 0; if (A.hands) for (const h of [A.hands.l, A.hands.r]) if (h) { h.k = 0; if (h.was) h.was.k = 0; } };
+  /** As long as his glasses are in his hand, and from a little before it takes them, he is all clip. Last word before every A.update. */
+  const quiet = () => { let soon = false; for (const b of P.beats) if (b.glass && time > b.t0 - .75 && time < b.t0) soon = true; const now = !!A.clip && glassy(P.id, A.clip) && !A.done; if (now || soon) let_(); A.solids = now ? null : solids; };
   const start = (plain = false) => {
     const list = CLIENTS && Object.keys(CLIENTS).length ? CLIENTS : { man: { ...PEOPLE.man, acts: [[{ clip: 'stand', dur: 5, mark: 0, look: 'players' }, { clip: 'look', dur: 8, mark: 0, look: 'display' }]] } };
     P = plan(seed, B, list, plain); D = B.displays[P.kind]; D.place(P.slot).arm(targetKind, P.vague); S.F = D.focus; S.s = P.side;
-    // Pointing: the arm that needs the smallest turn of the body, and then exactly that turn.
-    for (const b of P.beats) if (b.side && CAST && CAST.POINT) {
-      const w = turn(b.mark.yaw, Math.atan2(S.F.pos.x - b.mark.x, S.F.pos.z - b.mark.z)); let best = 9;
-      for (const k in b.side) { const q = turn(CAST.POINT[k], w); if (b.side[k] in P.who.clips && Math.abs(q) < best) { best = Math.abs(q); b.clip = b.side[k]; b.aim = clamp(q, -.75, .75); } }
-    }
+    // He stands so that one arm has a clear line to the very picture that shows the target; the bones do the last degrees (Actor.point).
+    for (const b of P.beats) if (b.shows) { const q = stance(B, P.who, b.mark, S.F.aim || S.F.pos, P.side, b.side); b.face = q.yaw; b.sway = clamp(turn(q.yaw, b.mark.yaw), -1, 1) * .22; b.mark = q; b.arm = q.arm; if (q.clip) { const c = P.who.clips[q.clip]; b.clip = q.clip; b.aim = c.aim || AIM; b.in = clamp(b.aim[0] - .72 / c.dur, .04, .5); b.rate = clamp((b.aim[1] - b.in) * c.dur / (P.shown - .15), .86, 1.12); } } // cut to just before the arm goes out; it comes down as the picture fills the screen
     let pool = actors.get(B); if (!pool) actors.set(B, pool = new Map()); A = pool.get(P.id); if (!A) pool.set(P.id, A = new Actor(B.group, P.who, { like: B.material, figure: B.material.uniforms.figures.value[0] }));
-    A.show(false); A.pos.set(B.marks.outside.x, 0, B.marks.outside.z); A.yaw = PI;
+    A.show(false); A.pos.set(B.marks.outside.x, 0, B.marks.outside.z); A.yaw = PI; drop(); A.solids = solids = B.bodies ? B.bodies(P.sits ? 3 : null) : [];
     if (P.entry) try { P.entry.begin(A); } catch (e) { console.error(e); P.entry.end(); return start(true); }
     const mine = STORY[P.id] || STORY[`client${P.index + 1}`] || []; lines = (mine[P.act] || []).filter((l) => l && l.text); lines.sort((a, b) => a.at - b.at);
     api.client = P.id; api.display = P.kind; api.vague = P.vague; api.length = P.stop;
@@ -198,45 +259,48 @@ export function playBriefing({ ctx, seed = 1, targetKind = 'man', onDone = () =>
 
   /** Where he is and what he does at this moment. */
   const direct = (dt) => {
-    if (P.entry && !P.landed) { P.entry.drive(time); if (time < P.arrive) return; P.landed = true; }
+    if (P.entry && !P.landed) { P.entry.drive(time); if (time < P.arrive) return; P.landed = true; if (A.clip !== P.beats[0].clip) P.beats[0].cut = true; }
     const wk = P.walks.find((w) => time >= w.t0 && time < w.t1), inRoom = !!P.entry || time >= P.walks[0].t0; A.show(inRoom); if (!inRoom) return;
     if (wk) {
       const T = wk.t1 - wk.t0, s = time - wk.t0; let d, v;
-      if (wk.cutAt > 0 && time < wk.cutAt) { v = wk.speed; d = Math.min(v * s, wk.len * .8); }
-      else if (wk.cutAt > 0) { const left = wk.t1 - wk.cutAt, piece = Math.min(wk.len, wk.speed * (left - .33)); [d, v] = pace(s - (wk.cutAt - wk.t0) + .5, piece + wk.speed * .25, left + .5); d = wk.len - piece + Math.max(0, d - wk.speed * .25); }
-      else [d, v] = pace(s, wk.len, T);
-      const u = clamp(d / wk.len); wk.way.getPointAt(u, L); wk.way.getTangentAt(Math.min(.999, Math.max(.001, u)), Rr); A.pos.set(L.x, 0, L.z); let y = Math.atan2(Rr.x, Rr.z);
-      if (wk.cutAt < 0) y += turn(y, wk.from) * (1 - ease(s / .75)); y += turn(y, wk.to) * ease((s - T + .85) / .85);
-      A.yaw = y; if (playing !== wk) { playing = wk; A.play(A.has('walk') ? 'walk' : P.rest, { fade: wk.cutAt > 0 ? 0 : .35 }); }
+      if (time < wk.cutAt) { v = wk.speed; d = Math.min(v * s, wk.len * .8); }
+      else { const left = wk.t1 - wk.cutAt, piece = Math.min(wk.len, wk.speed * (left - .33)); [d, v] = pace(s - (wk.cutAt - wk.t0) + .5, piece + wk.speed * .25, left + .5); d = wk.len - piece + Math.max(0, d - wk.speed * .25); }
+      const u = clamp(d / wk.len); wk.way.getPointAt(u, L); wk.way.getTangentAt(Math.min(.999, Math.max(.001, u)), Rr); if (B.resolve && v > .02) { const x = L.x, z = L.z, k = Math.min(1, v / .6); B.resolve(L, .21); L.x = x + (L.x - x) * k; L.z = z + (L.z - z) * k; } A.pos.set(L.x, 0, L.z); let y = Math.atan2(Rr.x, Rr.z);
+      y += turn(y, wk.to) * ease((s - T + .85) / .85); A.yaw = y; if (playing !== wk) { playing = wk; A.play(A.has('walk') ? 'walk' : P.rest, { fade: 0 }); }
       if (A.clip === 'walk') A.cur.speed = Math.max(.12, v * P.who.clips.walk.dur / (P.who.stride || 1.4));
-      if (time > wk.t1 - .32) { const n = P.beats.find((b) => b.t0 >= wk.t1 - .01); if (n && playing === wk && A.clip === 'walk') { A.play(n.clip, { fade: .42 }); n.begun = true; } }
-    } else {
-      let b = P.beats[P.beats.length - 1]; for (const q of P.beats) if (time >= q.t0 && time < q.t1) { b = q; break; }
-      if (playing !== b) { if (PUSHED.test(A.clip) && playing && PUSHED.test(playing.clip || '')) leaveCard(); const same = A.clip === b.clip && !P.who.clips[b.clip].once; playing = b; if (!b.begun && !same) A.play(b.clip, { fade: .5 }); }
-      else if (A.done && P.who.clips[A.clip].once && time > b.t1) A.play(P.rest, { fade: .6 });
-      // The body follows the eyes a little; the clip itself does the rest.
-      const m = b.mark; A.pos.x += (m.x - A.pos.x) * (1 - Math.exp(-dt * 6)); A.pos.z += (m.z - A.pos.z) * (1 - Math.exp(-dt * 6));
-      if (OWN_TURN.test(A.clip)) return; // these turn on their own feet
-      const q = b.look === 'display' ? S.F.pos : b.look === 'table' ? B.marks.table : b.look === 'players' ? B.marks.players : null, want = q ? turn(m.yaw, Math.atan2(q.x - m.x, q.z - m.z)) : S.s * .38;
-      const by = ON_CHAIR.test(b.clip) ? 0 : b.aim != null ? b.aim : clamp(want, -.62, .62) * (b.look === 'table' ? .4 : .85);
-      A.yaw += turn(A.yaw, m.yaw + by) * (1 - Math.exp(-dt * 2.1));
+      if (time > wk.t1 - .32 && playing === wk && A.clip === 'walk') { A.play(P.beats[0].clip, { fade: .42 }); P.beats[0].begun = true; }
+      return;
     }
+    let b = P.beats[P.beats.length - 1]; for (const q of P.beats) if (time < q.t1) { b = q; break; }
+    const m = b.mark;
+    if (playing !== b) {
+      if (PUSHED.test(A.clip)) leaveCard(); playing = b;
+      if (b.cut) { drop(); A.pos.set(m.x, 0, m.z); A.yaw = b.face + (b.sway || 0); A.play(b.clip, { fade: 0, at: b.in, speed: b.rate }); } // whatever he did in between, we did not see it
+      else if (b.begun && A.clip === b.clip) A.cur.speed = b.rate; else A.play(b.clip, { fade: .4, speed: b.rate });
+    } else if (A.done && A.clip === b.clip && P.who.clips[b.clip].once && b.then !== b.clip) A.play(b.then, { fade: .5 });
+    A.pos.x += (m.x - A.pos.x) * (1 - Math.exp(-dt * 6)); A.pos.z += (m.z - A.pos.z) * (1 - Math.exp(-dt * 6)); if (!OWN_TURN.test(base(A.clip))) A.yaw += turn(A.yaw, b.face) * (1 - Math.exp(-dt * (b.shows ? 4 : 2.1))); // those turn on their own feet
+    // His eyes and his arm go to what is really there. Clips in which eyes and hands are the acting are left alone.
+    // Pointing: the eyes go first, then the arm of the clip; while that is out (clip.aim) the live arm brings it onto the picture itself, and it lets go again before the clip takes it home.
+    const s = time - b.t0, ph = POINTS.test(A.clip) && A.cur ? A.cur.ph : -1, q = b.aim || AIM, d = ph >= 0 ? A.cur.speed / P.who.clips[A.clip].dur : 0, T = S.F.aim || S.F.pos; // d = phase that goes by in a second
+    const sees = b.shows && (ph >= 0 ? ph > q[0] - .16 && ph < q[1] : s < 2.1), early = b.shows && ph >= 0 && ph <= q[0] - .16, aims = b.arm && b.shows && (ph >= 0 ? ph > q[0] - .12 * d && ph < q[1] - .22 * d : s > .25 && s < 2.1);
+    if (A.look) A.look(sees ? T : early ? null : MEETS_EYES.test(base(A.clip)) || b.shows ? B.marks.players : null, sees ? 1 : .7, sees ? 8 : 4);
+    if (A.point) { if (arm && !aims) { A.point(arm, null); arm = null; } if (aims) { arm = b.arm; A.point(arm, T, 1); } }
   };
 
   const watch = (dt, cut) => {
     A.bone(HEAD, raw.head, .92); raw.head.y += .07 * A.scale; A.bone(HANDS[0], raw.hands, .52); A.bone(HANDS[1], L, .52); // the higher hand is the one that is doing something
     if (Math.abs(raw.hands.y - L.y) < .08) raw.hands.lerp(L, .5); else if (L.y > raw.hands.y) raw.hands.copy(L);
-    raw.body.copy(A.pos); if (A.clip === 'pace') { raw.body.x = raw.head.x; raw.body.z = raw.head.z; } const k = cut ? 1 : 1 - Math.exp(-dt * 4.2), kh = cut ? 1 : 1 - Math.exp(-dt * 3); S.head.lerp(raw.head, k); S.hands.lerp(raw.hands, kh); S.body.lerp(raw.body, cut ? 1 : 1 - Math.exp(-dt * 6));
-    const b = P.beats.reduce((a, q) => (time >= q.t0 - .6 ? q : a), P.beats[0]); S.face += turn(S.face, b.mark.yaw) * (cut ? 1 : 1 - Math.exp(-dt * 1.4));
+    raw.body.copy(A.pos); if (A.clip && base(A.clip) === 'pace') { raw.body.x = raw.head.x; raw.body.z = raw.head.z; } const k = cut ? 1 : 1 - Math.exp(-dt * 4.2), kh = cut ? 1 : 1 - Math.exp(-dt * 3); S.head.lerp(raw.head, k); S.hands.lerp(raw.hands, kh); S.body.lerp(raw.body, cut ? 1 : 1 - Math.exp(-dt * 6));
+    let b = P.beats[0]; for (const q of P.beats) if (time >= q.t0) b = q; S.face += turn(S.face, b.face) * (cut ? 1 : 1 - Math.exp(-dt * 1.4));
     // Which side of the line between him and the picture our cameras stand on: settled at the cut, the same for every kind of shot.
-    if (cut) { const y = S.face + S.s * .6, x = S.body.x - S.F.pos.x, z = S.body.z - S.F.pos.z; S.l = z * Math.sin(y) - x * Math.cos(y) >= 0 ? 1 : -1; }
+    if (cut) { const y = S.face + S.s * .6, x = S.body.x - S.F.pos.x, z = S.body.z - S.F.pos.z; S.l = b.arm ? (b.arm === 'r' ? 1 : -1) : z * Math.sin(y) - x * Math.cos(y) >= 0 ? 1 : -1; } // while he points: over that same shoulder, along the arm
   };
 
   const finish = () => {
     if (ended) return; ended = true; say(''); if (words) setTimeout(() => words.remove(), 300);
     if (keepFov) { camRef.fov = keepFov; camRef.updateProjectionMatrix(); }
-    if (P && P.entry) P.entry.end(); if (A) A.show(false); if (card) { card.removeFromParent(); card.geometry.dispose(); card = null; } B.door.set(0, 0); B.door.day(0); B.show(false);
-    veil.style.transition = 'opacity .9s ease-out'; onDone(); requestAnimationFrame(() => requestAnimationFrame(() => { veil.style.opacity = 0; })); setTimeout(() => veil.remove(), 1200);
+    if (P && P.entry) P.entry.end(); if (A) { drop(); A.show(false); } if (card) { card.removeFromParent(); card.geometry.dispose(); card = null; } B.door.set(0, 0); B.door.day(0); B.show(false);
+    veil.style.transition = 'opacity .7s ease-out'; onDone(); requestAnimationFrame(() => requestAnimationFrame(() => { veil.style.opacity = 0; })); setTimeout(() => veil.remove(), 1000);
   };
   let camRef = null;
 
@@ -249,13 +313,13 @@ export function playBriefing({ ctx, seed = 1, targetKind = 'man', onDone = () =>
       time += dt; S.aspect = camera.aspect;
 
       // The door: the wheel turns, a breath, then the weight of the steel.
-      const T0 = P.open, close = P.passed + .1, w = ease((time - T0 + 2.0) / 1.5), go = ease((time - T0 + .75) / 1.7), back = ease((time - close) / 1.6), bye = ease((time - P.end - .1) / 1.8);
-      const entry = P.entry, inside = time < P.end - 1;
-      if (entry && inside) { /* the entrance has the door, see below */ } else if (inside) { B.door.set(go * (1 - back), w * 1.25 * (1 - ease((time - close - 1.4) / 1.2))); B.door.day(.045 * go * (1 - back)); } else { B.door.set(bye, ease((time - P.end + .85) / 1.0) * 1.25); B.door.day(bye); }
+      const T0 = P.open, close = P.passed + .1, w = ease((time - T0 + 2.0) / 1.5), go = ease((time - T0 + .75) / 1.7), back = ease((time - close) / 1.6), bye = ease((time - P.end + .15) / 1.2);
+      const entry = P.entry, inside = time < P.end - .65;
+      if (entry && inside) { /* the entrance has the door, see below */ } else if (inside) { B.door.set(go * (1 - back), w * 1.25 * (1 - ease((time - close - 1.4) / 1.2))); B.door.day(.045 * go * (1 - back)); } else { B.door.set(bye, ease((time - P.end + .65) / .8) * 1.25); B.door.day(bye); }
       if (!entry && !stirred && time > T0 - .4) { stirred = true; B.stir(1); }
-      if (!lit && time > P.on) { lit = true; D.show(targetKind, P.vague); }
+      if (!lit && time > P.lit) { lit = true; D.show(targetKind, P.vague); }
 
-      direct(dt); A.update(dt); if (entry) entry.room(time, dt, inside); let shot = P.shots[P.shots.length - 1]; for (const s of P.shots) if (time < s.t1) { shot = s; break; }
+      direct(dt); quiet(); A.update(dt); if (entry) entry.room(time, dt, inside); let shot = P.shots[P.shots.length - 1]; for (const s of P.shots) if (time < s.t1) { shot = s; break; }
       const cut = shot !== shotNow; shotNow = shot; watch(dt, cut); B.update(t, dt); if (cut) dodge(S, shot, o, B.inside);
 
       shot.fn(S, clamp((time - shot.t0) / (shot.t1 - shot.t0)), o);
@@ -267,8 +331,8 @@ export function playBriefing({ ctx, seed = 1, targetKind = 'man', onDone = () =>
       eye.copy(o.pos).add(root); look.copy(o.look).add(root); camera.position.copy(eye); camera.up.set(0, 1, 0); camera.lookAt(look);
       const narrow = clamp(1.55 / camera.aspect, 1, 1.9); camera.fov = Math.atan(Math.tan(o.fov * PI / 360) * narrow) * 360 / PI; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
 
-      if (time < 1.6) veil.style.opacity = String(1 - ease(time / 1.6)); else { const k = ease((time - P.stop + 1.15) / 1.1); if (k > 0) veil.style.background = '#f5efe2'; veil.style.opacity = String(k); }
-      if (lines.length) { const s = time - P.arrive; let now = ''; for (let i = 0; i < lines.length; i++) { const l = lines[i], stay = Math.min(i + 1 < lines.length ? lines[i + 1].at : 1e9, l.at + clamp(l.text.length * .065, 1.8, 6.5)); if (s >= l.at && s < stay) now = l.text; } say(now); }
+      if (time < .8) veil.style.opacity = String(1 - ease(time / .8)); else { const k = ease((time - P.stop + .75) / .7); if (k > 0) veil.style.background = '#f5efe2'; veil.style.opacity = String(k); }
+      if (lines.length) { const s = time - P.arrive; let now = ''; for (let i = 0; i < lines.length; i++) { const l = lines[i], stay = Math.min(i + 1 < lines.length ? lines[i + 1].at : 1e9, l.at + clamp(l.text.length * .065, 1.8, 6.5)); if (s >= l.at && s < stay && time < P.end) now = l.text; } say(now); }
       if (time >= P.stop) finish();
     },
   };

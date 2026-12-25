@@ -126,4 +126,46 @@ export class Collide {
       }
     }
   }
+  // ── questions, for whoever places or plans something ──
+  /** The first thing that a circle overlaps, or null. `skip`: a Set of things to look past. */
+  hit(x, z, r, skip) {
+    const S = this.S, i1 = Math.floor((x + Math.max(0, r - 1)) / S), j1 = Math.floor((z + Math.max(0, r - 1)) / S); // things already reach 1 m into the cells beside them
+    for (let i = Math.floor((x - Math.max(0, r - 1)) / S); i <= i1; i++) for (let j = Math.floor((z - Math.max(0, r - 1)) / S); j <= j1; j++) {
+      const list = this.cells.get(i * 4096 + j); if (!list) continue;
+      for (const o of list) {
+        if (skip && skip.has(o)) continue;
+        if (o.e) { let best = -1e9; for (const q of o.e) { const d = (x - q[0]) * q[2] + (z - q[1]) * q[3]; if (d > best) { best = d; if (best >= r) break; } } if (best < r) return o; }
+        else if (Math.hypot(x - o.x, z - o.z) < r + o.r) return o;
+      }
+    }
+    return null;
+  }
+  clear(x, z, r = 0) { return !this.hit(x, z, r); }
+  /** Does a turned box (ry as in rotation.y) with `pad` of air round it stand free? */
+  clearBox(cx, cz, w, d, ry = 0, pad = 0) {
+    const S = this.S, c = Math.cos(ry), s = Math.sin(ry), hw = w / 2 + pad, hd = d / 2 + pad, R = Math.hypot(hw, hd);
+    const K = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([x, z]) => [cx + x * c + z * s, cz - x * s + z * c]);
+    for (let i = Math.floor((cx - R) / S); i <= Math.floor((cx + R) / S); i++) for (let j = Math.floor((cz - R) / S); j <= Math.floor((cz + R) / S); j++) {
+      for (const o of this.cells.get(i * 4096 + j) || []) {
+        if (!o.e) { const dx = o.x - cx, dz = o.z - cz, u = dx * c - dz * s, v = dx * s + dz * c; if (Math.hypot(u - Math.max(-hw, Math.min(hw, u)), v - Math.max(-hd, Math.min(hd, v))) < o.r) return false; continue; }
+        if (o.e.some((q) => K.every((k) => (k[0] - q[0]) * q[2] + (k[1] - q[1]) * q[3] >= 0))) continue; // a side of the other thing keeps them apart
+        const us = o.e.map((q) => (q[0] - cx) * c - (q[1] - cz) * s), vs = o.e.map((q) => (q[0] - cx) * s + (q[1] - cz) * c);
+        if (Math.min(...us) >= hw || Math.max(...us) <= -hw || Math.min(...vs) >= hd || Math.max(...vs) <= -hd) continue;
+        return false;
+      }
+    }
+    return true;
+  }
+  /** 0..1: how far a body of radius r gets along a straight line. What it already stands in does not count, so it can always step out. */
+  sweep(x0, z0, x1, z1, r = .25) {
+    const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz); if (L < 1e-4) return 1;
+    let skip = null; for (let o; (o = this.hit(x0, z0, r, skip)) && (!skip || skip.size < 8);) (skip ||= new Set()).add(o);
+    const n = Math.ceil(L / Math.max(.08, Math.min(.3, r * .7)));
+    for (let i = 1; i <= n; i++) {
+      if (!this.hit(x0 + dx * i / n, z0 + dz * i / n, r, skip)) continue;
+      let a = (i - 1) / n, b = i / n; for (let q = 0; q < 5; q++) { const m = (a + b) / 2; if (this.hit(x0 + dx * m, z0 + dz * m, r, skip)) b = m; else a = m; }
+      return a;
+    }
+    return 1;
+  }
 }

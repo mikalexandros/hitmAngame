@@ -41,6 +41,9 @@
 //   6.  shots: on every computer strays.onShot(x, z, t) for every shot fired, own and others' (the t of the event, not of arrival).
 //       The shooter only: if the ray hits an actor with .stray, call strays.hit(actor). strays.near(x, z, r) gives the closest one or null.
 //   7.  brain.js dresses its costume figures from every kind in PEOPLE that is not man or woman: leave out the kinds that start with 'stray:'.
+//   8.  strays-a.js and strays-b.js mark what is another take of the same thing (`as`), what plants its feet (`slide`, `turn`) and what needs a wall (`wall`, `side`).
+//       Which take is played comes from the seed and the moment; at home only from the seed, so every screen shows the same one.
+//       ctx.hazards (cars) and ctx.collide.sweep / hit / clear are used when they are there. out.pin is set while he leans, sits, lies, holds his cart or your hand.
 import * as THREE from 'three';
 import * as FILE_A from './strays-a.js';
 import * as FILE_B from './strays-b.js';
@@ -51,6 +54,7 @@ import { AVE, AVE_GO, BOUNDS, BUILDINGS, CURB, CYCLE, LANES, STREETS, WALK, cros
 import { FURNITURE } from '../city/props.js';
 import { STAIR_HALF, SUBWAYS, footCrossings } from '../city/ground.js';
 import { DELIVERIES } from '../city/deliveries.js';
+import * as AIR from '../city/wind.js';
 
 // ---------------------------------------------------------------------------------------------------------
 // EVERYTHING YOU CAN TUNE. Seconds, metres, metres per second. [a, b] = a random value between.
@@ -88,6 +92,8 @@ const wrap = (a) => (a > PI || a < -PI ? Math.atan2(Math.sin(a), Math.cos(a)) : 
 const unsmooth = (x) => .5 - Math.sin(Math.asin(1 - 2 * clamp(x, 0, 1)) / 3); // smooth() backwards
 const span = (r, q) => q[0] + r() * (q[1] - q[0]);
 const r2 = (v) => Math.round(v * 100) / 100;
+/** A steady random number 0..1 for a whole number: the same on every computer. */
+const dice = (n) => { let h = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; };
 const since = (t, t0) => { const d = (t - t0) % DAY; return d > DAY / 2 ? d - DAY : d < -DAY / 2 ? d + DAY : d; };
 
 const CAST = { looming: FILE_A.STRAYS_A?.looming, twitch: FILE_A.STRAYS_A?.twitch, cartman: FILE_B.STRAYS_B?.cartman, cupper: FILE_B.STRAYS_B?.cupper, shadow: FILE_B.STRAYS_B?.shadow };
@@ -104,6 +110,7 @@ export function registerStrays(PEOPLE) {
 // WHAT A CLIP DOES. Read off the baked skeleton once per character: where the hands get to, and whether he is up or down.
 
 const TRAVEL = new Set(['walk', 'hurry', 'approach', 'follow', 'leave', 'flee']), PLAIN = new Set(['stand', 'idle2', 'idle3', 'walk', 'hurry', 'spot', 'approach', 'beg', 'beg2', 'beg3', 'block', 'follow', 'reject', 'rage', 'giveUp', 'leave', 'thanks', 'flinch', 'cower', 'flee', 'fall', 'dead']);
+const NEEDS = /^((side|squeeze|turn|walkSqueeze)[LR]|backStep|jumpBackR?|handStop|wallLean|wallHandR?|window)$/; // only where the place or the moment asks for them
 const cards = new Map(), HANDLE = .47; // the cart's handle, behind its middle
 /** Where a clip keeps the cart, in his own space: 25 times x, z, yaw. Only clips that have a cart in their hands. */
 function cartPath(src) {
@@ -117,7 +124,7 @@ function cardOf(who, look) {
   const at = (row, i, drop) => { const o = (row * nB + i) * 12, q = B[i].pos, y = q[1] - drop; for (let r = 0; r < 3; r++) p[r] = D[o + r * 4] * q[0] + D[o + r * 4 + 1] * y + D[o + r * 4 + 2] * q[2] + D[o + r * 4 + 3]; return p; };
   const height = (row) => at(row, hip, 0)[1], up = clips.stand ? height(clips.stand.start) : 1, C = {}, list = [];
   Object.keys(clips).forEach((name, i) => {
-    const c = clips[name], src = look.clips[name], I = { travel: typeof src.travel === 'function' ? src.travel : null, path: cartPath(src), wall: src.wall || 0, name, i, once: !!c.once, dur: Math.max(.2, c.dur || 1), stride: c.stride || (TRAVEL.has(name) ? look.stride || 1.3 : 0), low0: height(c.start) < up * .74, low1: height(c.start + c.frames - 1) < up * .74, hx: 0, hy: 0, hz: 0, mean: 0, role: null, level: 0, shake: false, tug: false, dig: false, offer: false, shove: false, copy: false, kick: false, into: null };
+    const c = clips[name], src = look.clips[name], I = { as: src.as || null, base: name, alts: null, fix: NEEDS.test(name), slide: typeof src.slide === 'number' ? src.slide : 0, turn: src.turn || 0, foot: name === 'backStep' || !!src.turn || typeof src.slide === 'number', touch: src.touch || false, ends: src.ends || null, travel: typeof src.travel === 'function' ? src.travel : null, path: cartPath(src), wall: src.wall || 0, name, i, once: !!c.once, dur: Math.max(.2, c.dur || 1), stride: c.stride || (TRAVEL.has(name) ? look.stride || 1.3 : 0), low0: height(c.start) < up * .74, low1: height(c.start + c.frames - 1) < up * .74, hx: 0, hy: 0, hz: 0, mean: 0, role: null, level: 0, shake: false, tug: false, dig: false, offer: false, shove: false, copy: false, kick: false, into: null };
     let sum = 0, n = 0; const jump = Math.max(1, Math.floor(c.frames / 16));
     for (let f = 0; f < c.frames; f += jump) for (const h of hands) { const q = at(c.start + f, h, .10); sum += q[2]; n++; if (q[1] > .8 && q[2] > I.hz) { I.hx = q[0]; I.hy = q[1]; I.hz = q[2]; } }
     I.mean = n ? sum / n : 0; C[name] = I; list.push(I);
@@ -128,21 +135,24 @@ function cardOf(who, look) {
     I.shake = who === 'shadow' && /shake|clasp|grip|grab|pump/i.test(n); I.tug = /tug|sleeve|pluck|cling/i.test(n); I.dig = /^dig|rummag/i.test(n); I.kick = n === 'kickBin'; // tug = your sleeve, not his own hood; the kick needs something to kick
     I.offer = /offer|show|present|gift|give/i.test(n); I.shove = /shove|push|ram/i.test(n); I.copy = /copy|mirror|mimic|ape/i.test(n);
   }
+  const COPY = ['role', 'shake', 'tug', 'dig', 'kick', 'offer', 'shove', 'copy'];
+  for (const I of list) { const q = I.as && C[I.as]; if (!q) continue; I.base = I.as; if (!I.role && q.role) for (const k of COPY) I[k] = q[k]; } // another take does what the first one does
+  for (const I of list) { I.alts = I.fix ? [I] : list.filter((J) => !J.fix && J.base === I.base && !J.path === !I.path && J.once === I.once && J.low0 === I.low0 && J.low1 === I.low1 && J.stride > 0 === I.stride > 0); if (!I.alts.length) I.alts.push(I); }
   const get = (...names) => { for (const n of names) if (C[n]) return C[n]; return C.stand || list[0]; };
-  ['beg', 'beg2', 'beg3'].forEach((n, i) => { if (C[n]) C[n].level = i + 1; });
-  const still = (I) => !I.stride && !I.travel && !/^(fall|dead)$/.test(I.name), sign = (I) => !!I.role && !PLAIN.has(I.name), far = (I) => (I.travel ? I.travel(1) : 0);
-  const bare = (...names) => { const I = get(...names); return I.path ? [get('approach'), get('flee')].find((q) => q.stride > 0 && !q.path) || get('stand') : I; }; // walks that hold a cart are no use without one
+  for (const I of list) I.level = { beg: 1, beg2: 2, beg3: 3 }[I.base] || 0;
+  const still = (I) => !I.fix && !I.stride && !I.travel && !/^(fall|dead)$/.test(I.base), sign = (I) => !!I.role && !PLAIN.has(I.base), far = (I) => (I.travel ? I.travel(1) : 0);
+  const bare = (...names) => { const I = get(...names); return I.path ? [/walk|leave/.test(names[0]) && C.stroll ? C.stroll : get('approach'), get('approach'), get('flee')].find((q) => q.stride > 0 && !q.path) || get('stand') : I; }; // walks that hold a cart are no use without one
   const K = {
     who, C, list, stand: get('stand'), spot: get('spot'), walk: bare('walk'), hurry: bare('hurry', 'approach', 'walk'), approach: bare('approach', 'walk'), follow: bare('follow', 'walk'), leave: bare('leave', 'walk'), flee: bare('flee', 'hurry', 'walk'),
     block: get('block', 'beg3', 'beg'), reject: get('reject', 'giveUp'), rage: get('rage', 'reject'), giveUp: get('giveUp', 'reject'), thanks: get('thanks', 'giveUp'), flinch: get('flinch', 'spot'), cower: get('cower', 'flinch'), fall: get('fall', 'cower'), dead: get('dead', 'fall'),
-    idle: list.filter((I) => still(I) && !I.path && !I.dig && !I.low0 && !I.low1 && (/^(stand|idle2|idle3)$/.test(I.name) || I.role === 'idle')),
+    idle: list.filter((I) => still(I) && !I.path && !I.dig && !I.low0 && !I.low1 && (/^(stand|idle2|idle3)$/.test(I.base) || I.role === 'idle')),
     down: list.filter((I) => still(I) && sign(I) && I.low0 && I.low1 && I.role !== 'exit'),
     face: list.filter((I) => still(I) && !I.low0 && !I.low1 && !I.shove && !I.kick && (I.level > 0 || (sign(I) && (I.role === 'pester' || I.role === 'startle')))),
     jump: list.filter((I) => still(I) && !I.path && !I.kick && !I.low0 && !I.low1 && sign(I) && I.role === 'startle'),
     exit: list.filter((I) => still(I) && !I.path && !I.low0 && !I.low1 && sign(I) && I.role === 'exit' && I.name !== 'letGo'), letGo: C.letGo || null, // that one only out of a handshake
-    moving: [bare('follow', 'walk'), ...list.filter((I) => I.stride > 0 && !I.once && !I.path && sign(I) && I.role === 'pester' && !/^circle/.test(I.name))], movingR: null, // you on his left, and on his right
+    moving: [...bare('follow', 'walk').alts, ...list.filter((I) => I.stride > 0 && !I.once && !I.path && sign(I) && I.role === 'pester' && !/^circle/.test(I.name))], movingR: null, // you on his left, and on his right
     roundL: C.circle || null, roundR: C.circleR || C.circle || null, // round you, turning left or right
-    back: list.find((I) => I.stride < 0 && !I.once) || null, // walks backwards in front of you
+    back: list.find((I) => I.stride < 0 && !I.once && !I.foot) || null, // walks backwards in front of you
     slideL: list.find((I) => far(I) > .12) || null, slideR: list.find((I) => far(I) < -.12) || null, // a real sidestep
     dig: list.filter((I) => still(I) && I.dig && !I.path && !I.low0 && !I.low1), // in a bin
     paths: list.some((I) => I.path),
@@ -151,40 +161,55 @@ function cardOf(who, look) {
     shove: list.find((I) => I.shove && !I.stride && !I.low0 && I.path) || list.find((I) => I.shove && !I.stride && !I.low0) || null,
     sit: list.find((I) => I.once && sign(I) && !I.low0 && I.low1) || null, rise: list.find((I) => I.once && sign(I) && I.low0 && !I.low1) || null,
     gap: .95,
+    sideL: C.sideL || null, sideR: C.sideR || null, tightL: C.squeezeL || null, tightR: C.squeezeR || null, turnL: C.turnL || null, turnR: C.turnR || null, step: C.backStep || null, thinL: C.walkSqueezeL || null, thinR: C.walkSqueezeR || null, // small steps
+    leaps: list.filter((I) => /^jumpBackR?$/.test(I.name)), palm: C.handStop || null, glance: list.filter((I) => /^glanceBackR?$/.test(I.name)),
+    lean: C.wallLean || null, handL: C.wallHand || null, handR: C.wallHandR || null, window: C.window || null,
+    chill: C[{ looming: 'cold', twitch: 'idle2', cupper: 'sitCold' }[who]] || null, // what he does in a gust of wind
   };
-  K.pushFast = C.hurry && C.hurry.path ? C.hurry : K.push; K.pushOff = C.leave && C.leave.path ? C.leave : K.push; K.along = C.follow && C.follow.path ? C.follow : null; // beside you, one hand on the cart
+  K.pushFast = C.hurry && C.hurry.path ? C.hurry : K.push; K.pushOff = C.leave && C.leave.path ? C.leave : K.push; K.along = C.follow && C.follow.path ? C.follow : null; K.alongR = C.followR && C.followR.path ? C.followR : null; // beside you, one hand on the cart
   if (!K.idle.length) K.idle.push(K.stand); if (!K.face.length) K.face.push(get('beg', 'stand'));
-  K.movingR = C.followR && C.followR.stride > 0 ? K.moving.map((I) => (I === C.follow ? C.followR : I)) : K.moving;
+  K.movingR = C.followR && C.followR.stride > 0 && !C.followR.path ? [...C.followR.alts, ...K.moving.filter((I) => I.base !== 'follow' && !(I.tug && who === 'cupper'))] : K.moving; // her left hand holds your sleeve, never the one with the cup
   for (const I of list) { const e = C[look.clips[I.name].ends]; if (e && K.face.includes(e)) I.into = e; } // this gesture ends where that one begins
   if (K.push.path) K.gap = clamp(K.push.path[1], .6, 1.5); else if (who === 'cartman' && K.push.mean > .22) K.gap = clamp(K.push.mean + .04, .28, .75) + HANDLE; // his own hands decide how far ahead the cart rolls
   cards.set(look.clips, K); return K;
 }
 /** The speed a clip was drawn for. */
 const pace = (I) => Math.abs(I.stride) / I.dur;
+/** One take of this clip for a whole number that everybody shares. */
+const takeOf = (I, n) => (I.alts.length > 1 ? I.alts[Math.floor(dice(n) * I.alts.length)] : I);
 
 // ---------------------------------------------------------------------------------------------------------
 // Clips on one body: at most two at a time, always eased, never a jump. Steps are read off the ground actually covered.
 
 class Anim {
-  constructor(card) { this.k = card; this.set(card.stand, 0, null, 0, 0); }
-  set(A, a, B, b, m) { this.A = A; this.a = a; this.B = B; this.b = b; this.m = m; this.next = null; this.at = 0; this.gaitNext = false; this.quick = .3; this.fade = .3; this.fading = !!B; this.gaited = A.stride > 0 && !A.once; this.under = 0; this.time = 0; }
-  act(I, fade = .3, at = 0) { this.next = I; this.at = at; this.quick = fade; this.gaitNext = false; this.under = 0; }
-  gait(I) { if (this.next ? this.next === I : this.A === I && this.gaited) return; this.next = I; this.at = this.A.stride && this.A !== I ? this.a : this.k.who.length % 2 ? 0 : .5; this.quick = .28; this.gaitNext = true; this.under = 0; }
+  constructor(card) { this.k = card; this.fv = 0; this.lv = 0; this.wv = 0; this.close = false; this.set(card.stand, 0, null, 0, 0); }
+  set(A, a, B, b, m) { this.A = A; this.a = a; this.B = B; this.b = b; this.m = m; this.next = null; this.at = 0; this.gaitNext = false; this.quick = .3; this.fade = .3; this.fading = !!B; this.gaited = A.stride > 0 && !A.once; this.time = 0; }
+  act(I, fade = .3, at = 0) { this.next = I; this.at = at; this.quick = fade; this.gaitNext = false; }
+  gait(I) { if (this.next ? this.next === I : this.A === I && this.gaited) return; this.next = I; this.at = this.A.stride && this.A !== I ? this.a : this.k.who.length % 2 ? 0 : .5; this.quick = .28; this.gaitNext = true; }
   get done() { return !this.next && (this.A.once ? this.a >= .999 : this.time >= this.A.dur); }
-  playing(I) { return this.next ? this.next === I : this.A === I; }
-  run(I, p, dt, metres, size) { return I.stride && !I.once ? p + metres / (I.stride * size) : I.once ? Math.min(1, p + dt / I.dur) : p + dt / I.dur; }
-  /** v = metres per second forwards (negative = backwards), w = turning, for the little steps on the spot. */
-  step(dt, v, w, size) {
-    const steps = Math.abs(v) + Math.abs(w) * .11, metres = (this.under ? this.under : v < -.02 ? v - Math.abs(w) * .11 : steps) * dt;
+  /** Is this clip, or another take of it, on (or on its way)? */
+  playing(I) { const q = this.next || this.A; return q === I || q.base === I.base; }
+  run(I, p, dt, metres, size) { return I.foot ? p + this.rate(I, size) * dt : I.stride && !I.once ? p + metres / (I.stride * size) : I.once ? Math.min(1, p + dt / I.dur) : p + dt / I.dur; }
+  /** Loops per second of a clip with planted feet, so that they stay where they are put. */
+  rate(I, size) { const v = I.slide ? this.lv / (I.slide * size) : I.turn ? this.wv / I.turn : this.fv / (I.stride * size); return clamp(v, 0, 3); }
+  /** Little steps under somebody who stands and yet is moved: sideways, back, round, or a pace forward. */
+  steps() {
+    const K = this.k, f = this.fv, l = this.lv, af = Math.abs(f), al = Math.abs(l); if (this.A.low0 || this.A.low1) return null;
+    if (al > .07 && al >= af) return (l > 0 ? (this.close && K.tightL) || K.sideL : (this.close && K.tightR) || K.sideR) || K.walk; if (af > .07) return (f < 0 && K.step) || K.walk; return Math.abs(this.wv) > .35 ? (this.wv > 0 ? K.turnL : K.turnR) : null;
+  }
+  /** v = metres per second forwards (negative = backwards), w = turning, lat = metres per second to his left. */
+  step(dt, v, w, size, lat = 0) {
+    const e = 1 - Math.exp(-dt * 9); this.fv += (v - this.fv) * e; this.lv += (lat - this.lv) * e; this.wv += (w - this.wv) * e;
+    const steps = Math.abs(v) + Math.abs(w) * .11, metres = (v < -.02 ? v - Math.abs(w) * .11 : steps) * dt;
     this.a = this.run(this.A, this.a, dt, metres, size); if (this.B) this.b = this.run(this.B, this.b, dt, metres, size); this.time += dt;
     if (this.next) {
       if (!this.B || this.m < .06) this.begin(this.A, this.a); else if (this.m > .94) this.begin(this.B, this.b); // only ever drop the one nobody can see
       else if (this.fading) this.m = Math.max(0, this.m - dt / this.fade * 2.5); else this.m = clamp(this.m + (this.m > .5 ? 1 : -1) * dt * 7, 0, 1);
     } else if (this.fading) { this.m -= dt / this.fade; if (this.m <= 0) { this.m = 0; this.B = null; this.fading = false; } }
     else {
-      const other = this.gaited ? this.k.stand : this.under || (this.B && this.m > .01) ? this.k.walk : null; if (!other) { this.B = null; this.m = 0; return; }
-      if (this.B !== other) { this.B = other; this.b = 0; this.m = 0; }
-      const want = this.gaited ? 1 - smooth(steps / .46) : Math.min(.55, Math.abs(this.under) * .6); this.m += clamp(want - this.m, -dt * 5, dt * 5);
+      const other = this.gaited ? this.k.stand : this.steps();
+      if (this.B !== other) { if (this.B && this.m > .04) { this.m = Math.max(0, this.m - dt * 6); return; } this.B = other; this.b = 0; this.m = 0; } if (!other) return;
+      const most = this.A.base === 'stand' || this.A.role === 'idle' ? .94 : .62, want = this.gaited ? 1 - smooth(steps / .46) : most * smooth(other.turn ? (Math.abs(this.wv) - .3) / .8 : Math.max(Math.abs(this.fv), Math.abs(this.lv)) / .32); this.m += clamp(want - this.m, -dt * 5, dt * 5);
     }
   }
   begin(old, phase) {
@@ -210,7 +235,7 @@ function laneGap(x, z) {
 }
 class Ground {
   constructor(collide) {
-    const n = NX * NZ; this.col = collide; this.g = new Uint8Array(n); this.cost = new Float32Array(n); this.from = new Int32Array(n); this.seen = new Uint16Array(n); this.shut = new Uint16Array(n); this.run = 0;
+    const n = NX * NZ; this.col = collide; this.sw = typeof collide.sweep === 'function'; this.g = new Uint8Array(n); this.cost = new Float32Array(n); this.from = new Int32Array(n); this.seen = new Uint16Array(n); this.shut = new Uint16Array(n); this.run = 0;
     this.heap = new Int32Array(40000); this.key = new Float32Array(40000); this.hn = 0; this.chain = new Int32Array(3000); this.out = new Float32Array(160); this.p = { x: 0, z: 0 }; this.gx = 0; this.gz = 0;
     this.side = STREETS.flatMap((s) => footCrossings(s).map((x) => [x, s.z, s.road])); this.over = STREETS.flatMap((s) => crossZ(s));
   }
@@ -232,7 +257,7 @@ class Ground {
   open(x0, z0, x1, z1, cross) {
     const dx = x1 - x0, dz = z1 - z0, d = Math.hypot(dx, dz), n = Math.ceil(d / .3);
     for (let i = 1; i < n; i++) { const s = d * i / n; if (s < .5 || d - s < .5) continue; const c = this.cell(this.index(x0 + dx * i / n, z0 + dz * i / n)); if (c === SHUT || (c === ZEBRA && !cross)) return false; }
-    return true;
+    return !this.sw || d < .6 || this.col.sweep(x0, z0, x1, z1, .26) * d > d - .45; // the cells are coarse: a corner of a house is not
   }
   /** Nearest place to stand, within two metres: gx, gz. */
   snap(x, z) {
@@ -247,7 +272,7 @@ class Ground {
     this.heap[i] = k; this.key[i] = v; return top;
   }
   /** Way round everything. Corner points go to `out` as x, z, x, z...; returns how many, 0 = no way. */
-  plan(x0, z0, x1, z1, cross, tries = 9000) {
+  plan(x0, z0, x1, z1, cross, tries = 9000, only = false) {
     if (!this.snap(x0, z0)) return 0; const s = this.index(this.gx, this.gz); if (!this.snap(x1, z1)) return 0; const ex = this.gx, ez = this.gz, e = this.index(ex, ez), ei = e % NX, ej = Math.floor(e / NX);
     if (++this.run > 65000) { this.run = 1; this.seen.fill(0); this.shut.fill(0); } const run = this.run; this.hn = 0; this.cost[s] = 0; this.seen[s] = run; this.from[s] = s; this.push(s, 0);
     while (this.hn && tries-- > 0) {
@@ -259,7 +284,7 @@ class Ground {
         this.seen[q] = run; this.cost[q] = g; this.from[q] = k; const a = Math.abs(q % NX - ei), b = Math.abs(Math.floor(q / NX) - ej); this.push(q, g + Math.max(a, b) + .414 * Math.min(a, b));
       }
     }
-    if (this.shut[e] !== run) return 0;
+    if (this.shut[e] !== run) return 0; if (only) return 1; // there is a way: that was the question
     let n = 0; for (let k = e; n < 2999; k = this.from[k]) { this.chain[n++] = k; if (k === s) break; } // from the end back to the start
     const X = (i) => (i === 0 ? ex : X0 + (this.chain[i] % NX + .5) * CELL), Z = (i) => (i === 0 ? ez : Z0 + (Math.floor(this.chain[i] / NX) + .5) * CELL);
     let px = x0, pz = z0, i = n - 1, m = 0;
@@ -311,64 +336,88 @@ function places(ground, still) {
 
 const ACC = 1.1, BLEND = .45;
 class Home {
-  constructor(card, spots, ground, size, rnd) {
-    this.k = card; this.size = size; this.cart = card.who === 'cartman'; this.W = this.cart ? card.push : card.walk; this.legs = []; const n = spots.length, V = this.V = pace(this.W) * size * (.92 + rnd() * .12); let t = 0;
-    if (card.wall && card.down.length) { const w = clamp(card.wall, .36, .9) - .52; spots = spots.map((s) => (s.type === 'wall' ? { ...s, x: s.x + Math.sin(s.yaw) * w, z: s.z + Math.cos(s.yaw) * w } : s)); } // back against it
+  constructor(card, spots, ground, size, rnd, pack = false) {
+    this.k = card; this.size = size; this.pack = pack; this.cart = card.who === 'cartman'; const W = this.cart ? card.push : card.walk, n = spots.length, brisk = .92 + rnd() * .12; this.legs = []; this.dist = .52; let t = 0;
+    if (card.wall && card.down.length) { this.dist = clamp(card.wall, .36, .9); const w = this.dist - .52; spots = spots.map((s) => (s.type === 'wall' ? { ...s, x: s.x + Math.sin(s.yaw) * w, z: s.z + Math.cos(s.yaw) * w } : s)); } // back against it
     for (let i = 0; i < n; i++) {
-      const s = spots[i], g = { x: s.x, z: s.z, yaw: s.yaw + (card.who !== 'cartman' && s.type === 'bin' ? PI : 0) + (rnd() - .5) * .3, phi: null, t0: t, W: 0, list: [], path: null, t1: 0, Tm: 0, t2: 0 };
-      this.pastime(g, rnd); t += g.W; this.legs.push(g);
-      if (n > 1) { const q = spots[(i + 1) % n], m = ground.plan(s.x, s.z, q.x, q.z, false, 14000); if (m) { g.path = trail(s.x, s.z, q.x, q.z, ground.out, m); g.Tm = g.path.D / V + V / ACC; } }
+      const s = spots[i], g = { x: s.x, z: s.z, nx: Math.sin(s.yaw), nz: Math.cos(s.yaw), yaw: s.yaw + (card.who !== 'cartman' && s.type === 'bin' ? PI : 0) + (rnd() - .5) * (s.type === 'wall' ? .04 : .3), phi: null, t0: t, W: 0, list: [], path: null, t1: 0, Tm: 0, t2: 0, s0: 0, I: W, V: 1 };
+      const alts = !this.cart && card.who !== 'cupper' && rnd() < .16 ? card.hurry.alts : W.alts; g.I = alts[Math.floor(rnd() * alts.length)]; if (!(g.I.stride > 0)) g.I = W; g.V = pace(g.I) * size * brisk; // another walk for every way
+      this.pastime(g, s, rnd); t += g.W; this.legs.push(g);
+      if (n > 1) { const q = spots[(i + 1) % n], m = ground.plan(s.x, s.z, q.x, q.z, false, 14000); if (m) { g.path = trail(s.x, s.z, q.x, q.z, ground.out, m, ground.col, this.cart ? .52 : .36); if (g.path) g.Tm = g.path.D / g.V + g.V / ACC; } }
     }
     const L = this.legs; if (L.some((g) => !g.path) && n > 1) { L.length = 1; L[0].path = null; t = L[0].W; }
     L.forEach((g, i) => { // where the cart is left standing: ahead of him as he arrives, or a little aside when that is no place for it
       const from = L[(i + L.length - 1) % L.length], came = from.path ? from.path.A[from.path.N] : g.yaw + H; g.phi = came; if (!this.cart) return;
-      for (const o of [0, .4, -.4, .8, -.8, 1.3, -1.3, 1.8, -1.8, PI]) if (ground.spare(g.x + Math.sin(came + o) * card.gap, g.z + Math.cos(came + o) * card.gap)) { g.phi = came + o; break; }
+      for (const o of [0, .4, -.4, .8, -.8, 1.3, -1.3, 1.8, -1.8, PI]) { const x = g.x + Math.sin(came + o) * card.gap, z = g.z + Math.cos(came + o) * card.gap; if (ground.spare(x, z) && (!ground.col.clearBox || ground.col.clearBox(x, z, .60, .94, came + o, .02))) { g.phi = came + o; break; } }
     });
-    if (L[0].path) { t = 0; L.forEach((g, i) => { const q = L[(i + 1) % L.length], A = g.path.A, turn = (a, b) => .25 + Math.abs(wrap(b - a)) * .42; g.t0 = t; g.t1 = this.cart ? turn(g.yaw, g.phi) + turn(g.phi, A[0]) : turn(g.yaw, A[0]); g.t2 = this.cart ? turn(A[g.path.N], q.phi) + turn(q.phi, q.yaw) : turn(A[g.path.N], q.yaw); t += g.W + g.t1 + g.Tm + g.t2; }); }
+    if (L[0].path) { t = 0; L.forEach((g, i) => { const q = L[(i + 1) % L.length], A = g.path.A, turn = (a, b) => .3 + Math.abs(wrap(b - a)) * .60; g.t0 = t; g.t1 = this.cart ? turn(g.yaw, g.phi) + turn(g.phi, A[0]) : turn(g.yaw, A[0]); g.t2 = this.cart ? turn(A[g.path.N], q.phi) + turn(q.phi, q.yaw) : turn(A[g.path.N], q.yaw); q.s0 = g.t1 + g.Tm + g.t2; t += g.W + q.s0; }); }
     this.P = t; this.rate = Math.max(1, Math.round(DAY / t)) * t / DAY; this.off = rnd() * t;
   }
-  /** Whole clips in a row, never the same twice running. Those who sit, sit down first and get up last. */
-  pastime(g, rnd) {
-    const K = this.k, low = K.down.length > 0 && K.who === 'cupper', pool = low ? K.down : this.cart && K.dig.length ? [...K.dig, ...K.dig, ...K.idle] : K.idle, W = low ? 60 + rnd() * 60 : 26 + rnd() * 40; let t = 0, last = null;
-    const add = (I, n = 1) => { g.list.push({ I, t, d: I.dur * n, n }); t += I.dur * n; last = I; };
-    if (low && K.sit) add(K.sit); while (t < W) { let I = pool[Math.floor(rnd() * pool.length)]; if (I === last && pool.length > 1) I = pool[(pool.indexOf(I) + 1) % pool.length]; if (I === last && pool.length > 2) I = pool[(pool.indexOf(I) + 2) % pool.length]; add(I, I.once ? 1 : Math.max(1, Math.round((4 + rnd() * 5) / I.dur))); } if (low && K.rise) add(K.rise);
-    g.W = t;
+  /** Whole clips in a row, never the same twice running. Those who sit, sit down first and get up last. At a wall some lean on it, hold on to it, or look into the window;
+   *  the turns in between have entries of their own, on planted feet. He always ends as he began: at g.yaw, on his spot. */
+  pastime(g, s, rnd) {
+    const K = this.k, low = K.down.length > 0 && K.who === 'cupper', pool = low ? K.down : this.cart && K.dig.length ? [...K.dig, ...K.dig, ...K.idle] : K.idle, W = low ? 60 + rnd() * 60 : 26 + rnd() * 40; let t = 0, last = null, yaw = g.yaw, off = 0;
+    const face = (to, out) => {
+      const d = wrap(to - yaw), e = out - off; if (Math.abs(d) < .08 && Math.abs(e) < .02) return; const round = Math.abs(d) > .25, I = (round ? (d > 0 ? K.turnL : K.turnR) : e * Math.cos(yaw - s.yaw) < 0 ? K.step : null) || K.walk;
+      const D = Math.max(.7, .35 + Math.abs(d) * .60), span = I.turn ? Math.abs(d / I.turn) : I.stride && !round ? Math.abs(e / I.stride) : D * .7; g.list.push({ I, t, d: D, n: span, move: true, yaw, turn: d, off, to: out, pin: false }); t += D; yaw += d; off = out; last = null;
+    };
+    const add = (I, n = 1) => { g.list.push({ I, t, d: I.dur * n, n, move: false, yaw, turn: 0, off, to: off, pin: I.low0 || I.low1 || I.dig || I === K.lean || I === K.handL || I === K.handR }); t += I.dur * n; last = I; };
+    const atWall = () => {
+      const ways = []; if (K.lean && !this.pack) ways.push(K.lean, K.lean); if (K.handL) ways.push(K.handL); if (K.handR) ways.push(K.handR); if (K.window) ways.push(K.window); if (!ways.length) return;
+      const I = ways[Math.floor(rnd() * ways.length)]; face(s.yaw + (I === K.handL ? H : I === K.handR ? -H : I === K.window ? PI : 0), I.wall - this.dist); add(I, Math.max(1, Math.round((8 + rnd() * 12) / I.dur))); face(g.yaw, 0);
+    };
+    const wall = s.type === 'wall' && !this.cart; if (low && wall && rnd() < .5) { const I = K.idle[Math.floor(rnd() * K.idle.length)]; add(I, I.once ? 1 : Math.max(1, Math.round(5 / I.dur))); atWall(); }
+    if (low && K.sit) add(K.sit); const t0 = t;
+    while (t - t0 < W) {
+      if (wall && !low && last && rnd() < .34) atWall(); let I = pool[Math.floor(rnd() * pool.length)]; if (I === last && pool.length > 1) I = pool[(pool.indexOf(I) + 1) % pool.length]; if (I === last && pool.length > 2) I = pool[(pool.indexOf(I) + 2) % pool.length];
+      add(I, I.once ? 1 : Math.max(1, Math.round((4 + rnd() * 5) / I.dur)));
+    }
+    if (low && K.rise) add(K.rise); g.W = t;
   }
-  clock(t) { const P = this.P, u = (t * this.rate + this.off) % P; return u < 0 ? u + P : u; }
+  clock(t) { this.now = t; const P = this.P, u = (t * this.rate + this.off) % P; return u < 0 ? u + P : u; }
   resting(g, u, o) {
-    const L = g.list; let i = L.length - 1; while (i > 0 && L[i].t > u) i--; const e = L[i], v = u - e.t, stand = this.k.stand; o.clip = e.I.name; o.phase = e.I.once ? Math.min(1, v / e.d) : v / e.d * e.n;
-    const before = i > 0 ? L[i - 1] : this.legs.length > 1 ? null : L[L.length - 1], P = before ? before.I : stand, f = P.low1 !== e.I.low0 ? .9 : BLEND;
-    if (v < f && P !== e.I) { o.clip2 = P.name; o.phase2 = !before ? v / stand.dur : before.I.once ? 1 : before.n + v / before.I.dur; o.mix = 1 - smooth(v / f); }
-    const left = g.W - u, q = e.I.low1 ? .9 : BLEND; if (g.path && left < q && e.I !== stand) { o.clip2 = stand.name; o.phase2 = 0; o.mix = 1 - smooth(left / q); }
-    o.x = g.x; o.z = g.z; o.yaw = g.yaw; if (this.cart) this.park(g, o);
+    const L = g.list, stand = this.k.stand; let i = L.length - 1; while (i > 0 && L[i].t > u) i--; const e = L[i], v = u - e.t, left = e.d - v, next = i < L.length - 1 ? L[i + 1] : null; let off = e.off, yaw = e.yaw; o.pin = e.pin;
+    if (e.move) { const q = smooth(v / e.d); off = lerp(e.off, e.to, q); yaw = e.yaw + e.turn * q; o.clip = e.I.name; o.phase = e.n * q; o.clip2 = stand.name; o.phase2 = v / stand.dur; o.mix = 1 - smooth(Math.min(v, left) / .22); }
+    else {
+      o.clip = e.I.name; o.phase = e.I.once ? Math.min(1, v / e.d) : v / e.d * e.n; const before = i > 0 ? L[i - 1] : this.legs.length > 1 ? null : L[L.length - 1], was = before && !before.move ? before : null, P = was ? was.I : stand, f = P.low1 !== e.I.low0 || P.fix || e.I.fix ? .9 : BLEND;
+      if (v < f && (P !== e.I || !was)) { o.clip2 = P.name; o.phase2 = was ? (was.I.once ? 1 : was.n + v / was.I.dur) : ((before ? before.d : g.s0) + v) / stand.dur; o.mix = 1 - smooth(v / f); }
+      const q = e.I.low1 || e.I.fix ? .9 : BLEND; if ((next ? next.move : g.path) && left < q) { o.clip2 = stand.name; o.phase2 = 0; o.mix = 1 - smooth(left / q); } // stands for a moment before he turns or goes
+      const c = this.k.chill, edge = Math.min(v, left) - 1; if (c && edge > 0 && AIR.gust && !e.I.once && !e.I.fix && !e.I.dig && c !== e.I && c.base !== e.I.base && c.low0 === e.I.low0) { const m = smooth((AIR.gust(g.x, g.z, this.now) - .55) / .3) * smooth(edge / .6) * .9; if (m > .01) { o.clip2 = c.name; o.phase2 = c.once ? this.now / c.dur % 1 : this.now / c.dur; o.mix = m; } } // the wind finds the gap
+    }
+    o.x = g.x + g.nx * off; o.z = g.z + g.nz * off; o.yaw = yaw; if (this.cart) this.park(g, o);
   }
   park(g, o) { const d = this.k.gap; o.cx = g.x + Math.sin(g.phi) * d; o.cz = g.z + Math.cos(g.phi) * d; o.cyaw = g.phi; }
   lead(o) { const d = this.k.gap; o.cx = o.x + Math.sin(o.yaw) * d; o.cz = o.z + Math.cos(o.yaw) * d; o.cyaw = o.yaw; }
-  /** Turning on the spot with small steps; the part with the cart in hand swings the cart round with him. */
-  turning(o, u, T, a, via, b, g, cartFirst) {
-    const k = this.k; let x = clamp(u / T, 0, 1), yaw;
-    if (this.cart) { const d1 = .25 + Math.abs(wrap(via - a)) * .42, h = clamp(d1 / T, .01, .99); if (x < h) { yaw = a + wrap(via - a) * smooth(x / h); if (cartFirst) { o.yaw = yaw; this.lead(o); } else this.park(g, o); } else { yaw = via + wrap(b - via) * smooth((x - h) / (1 - h)); if (cartFirst) this.park(g, o); else { o.yaw = yaw; this.lead(o); } } }
-    else yaw = a + wrap(b - a) * smooth(x);
-    o.yaw = yaw; o.clip = this.W.name; o.phase = u * .35; o.clip2 = k.stand.name; o.phase2 = u / k.stand.dur; o.mix = 1 - .42 * Math.sin(PI * x);
+  /** Turning on the spot with small steps, the feet planted as long as his hands are free; the part with the cart in hand swings the cart round with him. sp = how long ago he rested, for the breathing. */
+  turning(o, u, T, a, via, b, g, cartFirst, sp, I) {
+    const k = this.k, x = clamp(u / T, 0, 1); let from = a, to = b, q = x, D = T, held = false;
+    if (this.cart) { const h = clamp((.3 + Math.abs(wrap(via - a)) * .60) / T, .01, .99), one = x < h; q = one ? x / h : (x - h) / (1 - h); D = (one ? h : 1 - h) * T; from = one ? a : via; to = one ? via : b; held = one === cartFirst; }
+    const d = wrap(to - from), s = smooth(q), S = held ? null : d > 0 ? k.turnL : k.turnR; o.yaw = from + d * s; if (this.cart) { if (held) this.lead(o); else this.park(g, o); } o.pin = held;
+    o.clip2 = k.stand.name; o.phase2 = (sp + u) / k.stand.dur; if (S) { o.clip = S.name; o.phase = Math.abs(d * s / S.turn); o.mix = 1 - smooth(Math.min(q, 1 - q) * D / .20); } else { o.clip = I.name; o.phase = u * .35; o.mix = 1 - .42 * Math.sin(PI * q); }
   }
   at(t, o) {
-    const L = this.legs; let u = this.clock(t), i = L.length - 1; while (i > 0 && L[i].t0 > u) i--; const g = L[i]; u -= g.t0; o.clip2 = null; o.phase2 = 0; o.mix = 0; o.lean = 0; o.leg = i; o.rest = u < g.W || !g.path; o.low = false;
+    const L = this.legs; let u = this.clock(t), i = L.length - 1; while (i > 0 && L[i].t0 > u) i--; const g = L[i]; u -= g.t0; o.clip2 = null; o.phase2 = 0; o.mix = 0; o.lean = 0; o.leg = i; o.rest = u < g.W || !g.path; o.low = false; o.pin = false;
     if (o.rest) return this.resting(g, Math.min(u, g.W - 1e-4), o);
     u -= g.W; const p = g.path, q = L[(i + 1) % L.length], k = this.k;
-    if (u < g.t1) { o.x = g.x; o.z = g.z; return this.turning(o, u, g.t1, g.yaw, g.phi, p.A[0], g, false); }
-    u -= g.t1; if (u >= g.Tm) { o.x = q.x; o.z = q.z; return this.turning(o, u - g.Tm, g.t2, p.A[p.N], q.phi, q.yaw, q, true); }
-    const V = this.V, ta = V / ACC, left = g.Tm - u; let s, v; if (u < ta) { s = .5 * ACC * u * u; v = ACC * u; } else if (left > ta) { s = V * (u - ta / 2); v = V; } else { s = p.D - .5 * ACC * left * left; v = ACC * left; }
-    const f = clamp(s / p.h, 0, p.N - 1e-4), j = Math.floor(f), m = f - j; o.x = lerp(p.X[j], p.X[j + 1], m); o.z = lerp(p.Z[j], p.Z[j + 1], m); o.yaw = lerp(p.A[j], p.A[j + 1], m); if (this.cart) this.lead(o);
-    o.clip = this.W.name; o.phase = s / ((this.W.stride || 1.3) * this.size); const still = 1 - smooth(v / .46); if (still > .002) { o.clip2 = k.stand.name; o.phase2 = 0; o.mix = still; }
+    if (u < g.t1) { o.x = g.x; o.z = g.z; return this.turning(o, u, g.t1, g.yaw, g.phi, p.A[0], g, false, 0, g.I); }
+    u -= g.t1; if (u >= g.Tm) { o.x = q.x; o.z = q.z; return this.turning(o, u - g.Tm, g.t2, p.A[p.N], q.phi, q.yaw, q, true, g.t1 + g.Tm, g.I); }
+    const V = g.V, ta = V / ACC, left = g.Tm - u; let s, v; if (u < ta) { s = .5 * ACC * u * u; v = ACC * u; } else if (left > ta) { s = V * (u - ta / 2); v = V; } else { s = p.D - .5 * ACC * left * left; v = ACC * left; }
+    const f = clamp(s / p.h, 0, p.N - 1e-4), j = Math.floor(f), m = f - j; o.x = lerp(p.X[j], p.X[j + 1], m); o.z = lerp(p.Z[j], p.Z[j + 1], m); o.yaw = lerp(p.A[j], p.A[j + 1], m); if (this.cart) { this.lead(o); o.pin = true; } // both hands on the bar
+    o.clip = g.I.name; o.phase = s / ((g.I.stride || 1.3) * this.size); const still = 1 - smooth(v / .46); if (still > .002) { o.clip2 = k.stand.name; o.phase2 = (g.t1 + u) / k.stand.dur; o.mix = still; }
   }
   /** Which resting place can he reach in time to simply be there? Index into legs. */
   meet(t, x, z, v) { let best = 0, score = 1e9; const u = this.clock(t); this.legs.forEach((g, i) => { const eta = Math.hypot(g.x - x, g.z - z) / v + 1.5, rel = (((u + eta - g.t0) % this.P) + this.P) % this.P, wait = rel < g.W - 4 || !g.path ? 0 : this.P - rel, s = eta + wait; if (s < score) { score = s; best = i; } }); return best; }
 }
-/** Corner points to an even, rounded trail with headings. */
-function trail(x0, z0, x1, z1, pts, m) {
+/** Corner points to an even, rounded trail with headings. The rounding is a rubber band round real walls: every point is kept `room` metres clear of them. null = no clean way. */
+function trail(x0, z0, x1, z1, pts, m, col, room) {
   let X = [x0], Z = [z0]; const go = (x, z) => { const ax = X[X.length - 1], az = Z[Z.length - 1], d = Math.hypot(x - ax, z - az), n = Math.max(1, Math.round(d / .25)); if (d > .01) for (let i = 1; i <= n; i++) { X.push(ax + (x - ax) * i / n); Z.push(az + (z - az) * i / n); } };
   for (let i = 0; i < m - 1; i++) go(pts[i * 2], pts[i * 2 + 1]); go(x1, z1);
-  for (let k = 0; k < 16; k++) { const A = X.slice(), B = Z.slice(); for (let i = 1; i < X.length - 1; i++) { X[i] = (A[i - 1] + 2 * A[i] + A[i + 1]) / 4; Z[i] = (B[i - 1] + 2 * B[i] + B[i + 1]) / 4; } }
+  const q = { x: 0, z: 0 }, E = X.length - 1;
+  for (let k = 0; k < 20; k++) {
+    const A = X.slice(), B = Z.slice(), wide = k < 18 ? room : Math.min(room, .34);
+    for (let i = 1; i < E; i++) { q.x = (A[i - 1] + 2 * A[i] + A[i + 1]) / 4; q.z = (B[i - 1] + 2 * B[i] + B[i + 1]) / 4; col.resolve(q, Math.min(wide, .30 + .25 * Math.min(i, E - i) * .5)); if (isRoad(q.x, q.z)) continue; X[i] = q.x; Z[i] = q.z; }
+  }
+  if (col.sweep) for (let i = 2; i < E - 1; i++) if (col.sweep(X[i - 1], Z[i - 1], X[i], Z[i], .22) < 1) return null;
   const cum = [0]; for (let i = 1; i < X.length; i++) cum.push(cum[i - 1] + Math.hypot(X[i] - X[i - 1], Z[i] - Z[i - 1]));
   const D = cum[cum.length - 1], N = Math.max(4, Math.ceil(D / .25)), h = D / N, o = { D, N, h, X: new Float32Array(N + 1), Z: new Float32Array(N + 1), A: new Float32Array(N + 1) }; let j = 0;
   for (let i = 0; i <= N; i++) { const s = Math.min(D, i * h); while (j < cum.length - 2 && cum[j + 1] < s) j++; const k = clamp((s - cum[j]) / Math.max(1e-6, cum[j + 1] - cum[j]), 0, 1); o.X[i] = lerp(X[j], X[j + 1], k); o.Z[i] = lerp(Z[j], Z[j + 1], k); }
@@ -457,42 +506,46 @@ class Stray {
     this.pts = new Float32Array(40); this.pn = 0; this.pk = 0; this.pt = 0; this.pgx = 0; this.pgz = 0; this.wx = 0; this.wz = 0;
     this.recent = new Int16Array(5).fill(-1); this.rp = 0; this.other = newMark(); this.mark = null; this.cart = who === 'cartman' ? { x: 0, z: 0, yaw: 0, v: 0, hold: true, ease: 1 } : null;
     this.owner = null; this.claim = 0; this.heard = 0; this.tx = 0; this.tz = 0; this.tyaw = 0; this.tvx = 0; this.tvz = 0; this.tt = 0; this.tcx = 0; this.tcz = 0; this.tcyaw = 0;
+    this.seq = i * 17 + 5; this.sqT = 0; this.lat = 0; this.nar = 0; this.narT = 0; this.sq = 0; this.hz = 0; this.jt = 0; this.jx = 0; this.jz = 0; this.eye = { x: 0, y: 1.6, z: 0 }; this.eyeK = 0; this.gw = null; this.gl = rnd() * 2; this.held = false;
     this.reset();
   }
   /** Everything that belongs to one encounter. */
   reset() {
     this.u = 0; this.fresh = true; this.after = LEAVE; this.style = 'front'; this.level = 1; this.heat = 0; this.tired = 0; this.stare = 0; this.gun = 0; this.acts = 0; this.quota = 2; this.blocks = 0; this.maxBlocks = 0; this.pops = 0; this.again = 0; this.counted = false; this.dart = false;
-    this.c = null; this.into = null; this.ready = false; this.start = false; this.settle = 0; this.hold = 0; this.off = 0; this.miss = 0; this.pull = 0; this.bear = 0; this.bf = 0; this.bt = 0; this.tight = false; this.fx = 0; this.fz = 0; this.fyaw = 0; this.h = 0; this.gt = 0; this.g = this.card.follow; this.stop = 0; this.pause = 0; this.dir = 1; this.th = 0; this.flip = 1; this.seen = 0; this.gx = 0; this.gz = 0; this.leg = 0; this.d = 9; this.ang = 0; this.look = 0; this.wary = 1; this.trav = 0; this.from = 0; this.sx0 = 0; this.sz0 = 0; this.tail0 = 0; this.sayI = this.card.stand; this.sayFade = .3; this.nest = 0; this.parked = false;
+    this.c = null; this.into = null; this.ready = false; this.start = false; this.settle = 0; this.hold = 0; this.off = 0; this.miss = 0; this.pull = 0; this.bear = 0; this.bf = 0; this.bt = 0; this.tight = false; this.fx = 0; this.fz = 0; this.fyaw = 0; this.h = 0; this.gt = 0; this.g = this.card.follow; this.gs = 0; this.stop = 0; this.pause = 0; this.dir = 1; this.th = 0; this.flip = 1; this.seen = 0; this.gx = 0; this.gz = 0; this.leg = 0; this.d = 9; this.ang = 0; this.look = 0; this.wary = 1; this.trav = 0; this.from = 0; this.sx0 = 0; this.sz0 = 0; this.tail0 = 0; this.sayI = this.card.stand; this.sayFade = .3; this.nest = 0; this.parked = false;
   }
   /** Lying in the street: bullets pass over him. */
   get down() { return this.st === DOWN; }
   lag(t) { const s = this.scare, u = since(t, s.t0); if (u < 0 || u > 400) return 0; return u < s.hold ? s.l0 + u : Math.max(0, s.l0 + s.hold - (u - s.hold) * .25); }
   /** At home: his own life, the fright of a shot laid over it, and the last trace of whatever he has just been doing. */
   pose(t, o) {
-    const K = this.card; this.home.at(t - this.lag(t), o); const s = this.scare, u = since(t, s.t0), T = this.tail; o.scared = u >= 0 && u < s.hold;
+    const K = this.card; this.home.at(t - this.lag(t), o); const s = this.scare, deed = this.i * 131 + Math.floor(s.t0), u = since(t, s.t0), T = this.tail; o.scared = u >= 0 && u < s.hold;
     if (o.scared && !(K.C[o.clip] || K.stand).low1) {
-      const clip = o.mix > .5 && o.clip2 ? o.clip2 : o.clip, phase = clip === o.clip ? o.phase : o.phase2, F = K.flinch, first = F.once ? F.dur * .8 : 0, back = s.hold - u;
-      if (back < .6) { o.clip2 = K.cower.name; o.phase2 = u / K.cower.dur; o.mix = smooth(back / .6); }
+      const clip = o.mix > .5 && o.clip2 ? o.clip2 : o.clip, phase = clip === o.clip ? o.phase : o.phase2, F = takeOf(K.flinch, deed), G = takeOf(K.cower, deed + 7), first = F.once ? F.dur * .8 : 0, back = s.hold - u; o.pin = false;
+      if (back < .6) { o.clip2 = G.name; o.phase2 = u / G.dur; o.mix = smooth(back / .6); }
       else if (u < first) { o.clip = F.name; o.phase = u / F.dur; o.clip2 = clip; o.phase2 = phase; o.mix = 1 - smooth(u / .16); if (o.mix < .002) o.clip2 = null; }
-      else { const v = u - first; o.clip = K.cower.name; o.phase = u / K.cower.dur; o.clip2 = F.name; o.phase2 = Math.min(1, u / F.dur); o.mix = 1 - smooth(v / .3); if (o.mix < .002) o.clip2 = null; }
+      else { const v = u - first; o.clip = G.name; o.phase = u / G.dur; o.clip2 = F.name; o.phase2 = Math.min(1, u / F.dur); o.mix = 1 - smooth(v / .3); if (o.mix < .002) o.clip2 = null; }
     }
     if (T.on) {
       const v = since(t, T.t0), q = smooth(v / .75); if (q >= 1 || v < 0) T.on = false;
-      else { o.x = lerp(T.x, o.x, q); o.z = lerp(T.z, o.z, q); o.yaw = T.yaw + wrap(o.yaw - T.yaw) * q; if (o.mix > .5 && o.clip2) { o.clip = o.clip2; o.phase = o.phase2; } o.clip2 = T.I.name; o.phase2 = T.I.once ? T.p : T.p + (T.I.stride ? 0 : v / T.I.dur); o.mix = 1 - q; if (this.cart) { o.cx = lerp(T.cx, o.cx, q); o.cz = lerp(T.cz, o.cz, q); o.cyaw = T.cyaw + wrap(o.cyaw - T.cyaw) * q; } }
+      else { o.pin = false; o.x = lerp(T.x, o.x, q); o.z = lerp(T.z, o.z, q); o.yaw = T.yaw + wrap(o.yaw - T.yaw) * q; if (o.mix > .5 && o.clip2) { o.clip = o.clip2; o.phase = o.phase2; } o.clip2 = T.I.name; o.phase2 = T.I.once ? T.p : T.p + (T.I.stride ? 0 : v / T.I.dur); o.mix = 1 - q; if (this.cart) { o.cx = lerp(T.cx, o.cx, q); o.cz = lerp(T.cz, o.cz, q); o.cyaw = T.cyaw + wrap(o.cyaw - T.cyaw) * q; } }
     }
     this.ot = t; return o;
   }
-  /** What crowd.draw() asks for. */
+  /** What crowd.draw() asks for. Pinned = exactly here, please: leaning, sitting, lying, at the cart, or a hand on you. Otherwise his body is the crowd's business. */
   at(t, out) {
-    if (this.gone) { out.hide = true; return; } out.s = this.size;
-    if (this.mode === BASE) { const o = this.ot === t ? this.o : this.pose(t, this.o); out.x = o.x; out.z = o.z; out.y = groundY(o.x, o.z); out.yaw = o.yaw; out.clip = o.clip; out.phase = o.phase; out.clip2 = o.clip2; out.phase2 = o.phase2; out.mix = o.mix; out.lean = 0; return; }
-    out.x = this.px; out.z = this.pz; out.y = this.y; out.yaw = this.yaw; this.anim.out(out); out.lean = this.anim.gaited ? clamp(-.022 * this.real * this.w, -.07, .07) : 0;
+    if (this.gone) { out.hide = true; return; } out.s = this.size; if (this.eyeK > .02) { out.gaze = this.eye; out.gazeK = this.eyeK; }
+    if (this.mode === BASE) { const o = this.ot === t ? this.o : this.pose(t, this.o); out.x = o.x; out.z = o.z; out.y = groundY(o.x, o.z); out.yaw = o.yaw; out.clip = o.clip; out.phase = o.phase; out.clip2 = o.clip2; out.phase2 = o.phase2; out.mix = o.mix; out.lean = 0; out.pin = !!o.pin; return; }
+    const A = this.anim, K = this.card; out.x = this.px; out.z = this.pz; out.y = this.y; out.yaw = this.yaw; A.out(out); out.lean = A.gaited ? clamp(-.022 * this.real * this.w, -.07, .07) : 0; out.pin = this.held || this.jt > 0 || !!A.A.path || A.A.low1 || A.A.low0;
+    if (this.sq > .05 && A.gaited && !A.A.path && !A.next && out.mix < .05) { const I = this.i & 1 ? K.thinL : K.thinR; if (I) { out.clip2 = I.name; out.phase2 = out.phase; out.mix = this.sq * .8; } } // a narrow place: one shoulder first
   }
 }
 
 // ---------------------------------------------------------------------------------------------------------
 // ALL OF THEM
 
+/** How much his eyes are on you while he is at it. */
+const LOOK = { [NOTICE]: .8, [COME]: .65, [ASK]: .55, [BLOCK]: .8, [TAIL]: .55, [CIRCLE]: .6, [POP]: .55, [LEAD]: .8, [MIRROR]: .5, [CROSS]: .4, [SHOVE]: .5, [SAY]: .35, [WATCH]: .75, [GUN]: .9 };
 const RATHER = [.0, .35, -.35, .7, -.7, 1.1, -1.1, 1.6, -1.6, 2.3, -2.3], FEEL = [.45, .9, 1.4], NOTHING = [];
 /** How much a clip suits the moment. */
 const askWeight = (c, a) => {
@@ -529,10 +582,10 @@ export class Strays {
       const who = ORDER[n % ORDER.length], like = LIKES[who]; let home = null;
       for (let gap = 74; !home && gap > 3; gap *= .84) for (const type of like) { home = all.find((s) => s.type === type && far(s, homes, gap) && far(s, used, 3)); if (home) break; }
       if (!home) continue; homes.push(home); used.push(home); const spots = [home], more = who === 'cupper' ? (rnd() < .5 ? 1 : 0) : rnd() < .55 ? 2 : 1; let tries = 12;
-      for (const s of all) { if (spots.length > more || !tries) break; if (!like.includes(s.type) || !far(s, used, 3)) continue; const l = spots[spots.length - 1], d = Math.hypot(s.x - l.x, s.z - l.z); if (d < 8 || d > 42 || Math.hypot(s.x - home.x, s.z - home.z) > 45) continue; tries--; if (!this.ground.plan(l.x, l.z, s.x, s.z, false, 5000)) continue; spots.push(s); used.push(s); }
+      for (const s of all) { if (spots.length > more || !tries) break; if (!like.includes(s.type) || !far(s, used, 3)) continue; const l = spots[spots.length - 1], d = Math.hypot(s.x - l.x, s.z - l.z); if (d < 8 || d > 42 || Math.hypot(s.x - home.x, s.z - home.z) > 45) continue; tries--; if (!this.ground.plan(l.x, l.z, s.x, s.z, false, 5000, true)) continue; spots.push(s); used.push(s); }
       if (!looks[who]) { looks[who] = CAST[who].map((_, i) => i); for (let i = looks[who].length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)), t = looks[who][i]; looks[who][i] = looks[who][j]; looks[who][j] = t; } looks[who].n = 0; }
       const k = looks[who][looks[who].n++ % looks[who].length], look = CAST[who][k], size = .975 + rnd() * .05, own = rng(this.seed * 13 + n * 101 + 7);
-      this.list.push(new Stray(this.list.length, who, kindOf(who, k), look, new Home(cardOf(who, look), spots, this.ground, size, own), size, own));
+      this.list.push(new Stray(this.list.length, who, kindOf(who, k), look, new Home(cardOf(who, look), spots, this.ground, size, own, !!look.pack), size, own));
     }
   }
   dispose() { const i = this.ctx.movers.indexOf(this.mover); if (i >= 0) this.ctx.movers.splice(i, 1); for (const c of this.carts) { this.ctx.scene.remove(c.m); c.m.geometry.dispose(); c.m.dispose(); } this.carts.length = 0; this.list.length = 0; }
@@ -547,11 +600,45 @@ export class Strays {
     }
     this.direct(dt); this.couriers(dt);
     for (const a of this.list) if (a.mode === MINE || a.mode === ORPHAN) this.live(a, dt);
-    this.drawCarts(t); this.through = Math.max(0, this.through - dt);
+    for (const a of this.list) this.eyes(a, dt); this.drawCarts(t); this.through = Math.max(0, this.through - dt);
     const F = this.fx, k = 1 - Math.exp(-dt * 5); F.slow += (clamp(W.slow, 0, .5) - F.slow) * k; F.push[0] += (W.px - F.push[0]) * k; F.push[1] += (W.pz - F.push[1]) * k; F.shake = Math.max(W.shake, F.shake * Math.exp(-dt * 2.6)); if (F.shake < .004) F.shake = 0;
     const L = F.lookPull; if (W.a && y.ok) { const dx = W.a.px - y.x, dz = W.a.pz - y.z; L[0] = clamp(wrap(Math.atan2(-dx, -dz) - y.yaw), -1.2, 1.2); L[1] = clamp(-.06 - y.pitch, -.6, .6); } L[2] += (W.pull - L[2]) * k; if (L[2] < .003) { L[0] = L[1] = L[2] = 0; }
     return F;
   }
+
+  /** What his eyes are on. Those at home and on their feet glance about by themselves (crowd.js); those who sit or lean are told here. Only a look: it need not be the same on every screen. */
+  eyes(a, dt) {
+    a.eyeK = 0; a.held = false; const y = this.you, E = a.eye; if (a.gone || a.st === DOWN) return;
+    if (a.mode === BASE) {
+      if (!a.o.pin || a.o.scared || (y.ok && Math.abs(a.px - y.x) + Math.abs(a.pz - y.z) > 20)) return; a.gl -= dt;
+      if (a.gl <= 0) {
+        const q = this.pickR(); a.gl = 1.3 + this.pickR() * 3.4; a.gw = null; if (y.ok && q < .45 && Math.hypot(a.px - y.x, a.pz - y.z) < 7) a.gw = y;
+        else if (q < .85) { let near = 5; for (const w of this.people) { if (w.x === undefined) continue; const d = Math.abs(w.x - a.px) + Math.abs(w.z - a.pz); if (d < near && d > .6) { near = d; a.gw = w; } } }
+      }
+      const w = a.gw; if (!w || w.x === undefined || Math.hypot(w.x - a.px, w.z - a.pz) > 8) return; const C = a.card.C[a.o.clip]; if (C && C.dig) return; E.x = w.x; E.z = w.z; E.y = 1.6 + (C && C.low1 ? .5 : 0); a.eyeK = .7; return;
+    }
+    if (a.mode !== MINE) return; const m = a.mark, I = a.anim.A; a.held = a.st === ASK && a.ready && (I.shake || I.tug) && a.d < 1.6; if (!m || !m.ok || a.d > 15 || I.dig || (a.st === MIRROR && a.look > .5) || /^(reject|giveUp|thanks|glance)/.test(I.base)) return;
+    E.x = m.x; E.z = m.z; E.y = m.isYou ? 1.62 : 1.5; a.eyeK = LOOK[a.st] || 0;
+  }
+  /** A car: a leap out of its way when it is fast, a flat hand when it creeps up on him. True = he is busy with that now. */
+  danger(a, dt) {
+    a.hz -= dt; const L = this.ctx.hazards, K = a.card; if (a.hz > 0 || !L || !L.length || a.low || a.wait > 0 || a.st === DOWN || a.st === COWER) return false;
+    for (const h of L) {
+      const dx = a.px - h.x, dz = a.pz - h.z, hl = h.hl ?? 2.3, hw = h.hw ?? .95; if (Math.abs(dx) + Math.abs(dz) > hl + 14) continue; const s = Math.sin(h.yaw), c = Math.cos(h.yaw), v = h.v || 0, ahead = (dx * s + dz * c) * (v < 0 ? -1 : 1) - hl, l = dx * c - dz * s, next = a.st === SAY ? a.after : engaged(a.st) ? (a.who === 'cupper' || a.who === 'cartman' ? LEAVE : COME) : a.st === GUN || a.st === FLEE ? FLEE : a.st;
+      if (ahead < 0 || Math.abs(l) > hw + .5) continue;
+      if (Math.abs(v) > 2.2 && ahead < Math.abs(v) * .95 && K.leaps.length) { const g = l < 0 ? -1 : 1; this.say(a, this.pick(a, K.leaps), next, .10); a.jt = .5; a.jx = c * g; a.jz = -s * g; a.hz = 2.4; return true; }
+      if ((h.horn || Math.abs(v) > .4) && ahead < 3 && K.palm && a.st !== FLEE && Math.cos(Math.atan2(-dx, -dz) - a.yaw) > .2) { this.say(a, K.palm, next, .2); a.hz = 8; return true; }
+    }
+    return false;
+  }
+  /** Is there a wall or a thing close on both sides of him? Five times a second. */
+  narrow(a, dt) {
+    a.narT -= dt; if (a.narT <= 0) { const C = this.ctx.collide; a.narT = .2; if (typeof C.clear === 'function') { const s = Math.sin(a.yaw), c = Math.cos(a.yaw), l = !C.clear(a.px + c * .42, a.pz - s * .42, .10), q = !C.clear(a.px - c * .42, a.pz + s * .42, .10); a.nar = l && q ? 1 : 0; a.anim.close = l || q; } }
+    a.sq += (a.nar - a.sq) * (1 - Math.exp(-dt * 5));
+  }
+  /** The take he uses for a gait: another one for every new thing he does. */
+  take(a, I) { return I.alts.length > 1 ? takeOf(I, a.i * 977 + a.seq * 31 + I.i) : I; }
+  vary(a, I) { return I.alts.length < 2 ? I : I.low0 === a.low ? this.pick(a, I.alts) : I.alts[Math.floor(a.rnd() * I.alts.length)]; }
 
   /** Where the couriers are, looked up five times a second and only while one of them is out and about; in between they are carried on. */
   couriers(dt) {
@@ -625,7 +712,7 @@ export class Strays {
     for (const a of this.list) { if (a.mode !== BASE || a.who === 'cupper' || a.who === 'cartman' || a.mem.drew || Math.hypot(a.px - y.x, a.pz - y.z) < 55) continue; let ok = true; for (let i = 0; i < this.fn; i++) if (Math.hypot(a.px - this.friends[i * 2], a.pz - this.friends[i * 2 + 1]) < 45) ok = false; if (ok && (!who || rnd() < .4)) who = a; } if (!who) return null;
     for (let k = 0; k < 14; k++) {
       const q = y.va + PI + (rnd() - .5) * 3.2, r = 21 + rnd() * 9, x = y.x + Math.sin(q) * r, z = y.z + Math.cos(q) * r; if (!G.spare(x, z) || (Math.cos(q - y.va) > .1 && G.open(x, z, y.x, y.z, true))) continue; let ok = true; for (let i = 0; i < this.fn; i++) if (Math.hypot(x - this.friends[i * 2], z - this.friends[i * 2 + 1]) < 20) ok = false;
-      if (!ok || !G.plan(x, z, y.x, y.z, false, 5000)) continue; this.own(who); who.px = x; who.pz = z; who.yaw = Math.atan2(y.x - x, y.z - z); who.anim.set(who.card.walk, 0, who.card.stand, 0, 1); who.anim.fading = false; who.low = false; return who;
+      if (!ok || !G.plan(x, z, y.x, y.z, false, 5000, true)) continue; this.own(who); who.px = x; who.pz = z; who.yaw = Math.atan2(y.x - x, y.z - z); who.anim.set(who.card.walk, 0, who.card.stand, 0, 1); who.anim.fading = false; who.low = false; return who;
     }
     return null;
   }
@@ -649,7 +736,7 @@ export class Strays {
 
   /** Take him over exactly as he stands. */
   own(a) {
-    const o = a.o, K = a.card; if (a.mode === BASE) { a.pose(this.t, o); a.px = o.x; a.pz = o.z; a.yaw = o.yaw; const I = K.C[o.clip] || K.stand, J = o.clip2 ? K.C[o.clip2] : null; a.anim.set(I, o.phase, J, o.phase2 || 0, J ? unsmooth(o.mix) : 0); if (I === K.walk || I === K.push) { a.anim.gaited = true; a.anim.fading = false; } a.low = I.low1; if (a.cart) { a.cart.x = o.cx; a.cart.z = o.cz; a.cart.yaw = o.cyaw; a.cart.v = 0; a.cart.hold = !o.rest; a.cart.ease = 1; } }
+    const o = a.o, K = a.card; if (a.mode === BASE) { a.pose(this.t, o); a.px = o.x; a.pz = o.z; a.yaw = o.yaw; const I = K.C[o.clip] || K.stand, J = o.clip2 ? K.C[o.clip2] : null; a.anim.set(I, o.phase, J, o.phase2 || 0, J ? unsmooth(o.mix) : 0); if (I.stride > 0 && !I.once) { a.anim.gaited = true; a.anim.fading = false; } a.low = I.low1; if (a.cart) { a.cart.x = o.cx; a.cart.z = o.cz; a.cart.yaw = o.cyaw; a.cart.v = 0; a.cart.hold = !o.rest; a.cart.ease = 1; } }
     a.v = 0; a.w = 0; a.slide = false; a.bend = 0; a.wait = 0; a.kerb = 0; a.pn = 0; a.give = 0; a.y = groundY(a.px, a.pz); a.tail.on = false; a.mode = MINE; a.owner = null; a.claim = this.t; a.reset();
   }
   /** Back to his own life. Whatever is left of a difference melts away in under a second. */
@@ -680,8 +767,8 @@ export class Strays {
       if (a.mode !== THEIRS) { const was = a.mode; if (was === BASE) { this.own(a); const J = a.card.list[e[6] | 0]; if (Math.hypot(e[1] - a.px, e[2] - a.pz) > 6) { a.px = e[1]; a.pz = e[2]; a.yaw = e[3]; a.anim.set(I, e[5], e[6] >= 0 ? J || null : null, 0, e[6] >= 0 && J ? unsmooth(e[7]) : 0); } } else if (was === MINE && a.mark === this.you) this.gap = Math.max(this.gap, 8); a.mode = THEIRS; a.mark = null; a.ready = false; a.st = 0; a.tt = -1; }
       const dt = a.tt < 0 ? 0 : since(t, a.tt); if (dt > .01 && dt < .7) { a.tvx = (e[1] - a.tx) / dt; a.tvz = (e[2] - a.tz) / dt; } else if (dt === 0 || dt >= .7) { a.tvx = a.tvz = 0; } const sp = Math.hypot(a.tvx, a.tvz); if (sp > 7) { a.tvx *= 7 / sp; a.tvz *= 7 / sp; }
       a.owner = id; a.claim = e[8]; a.heard = t; a.tt = t; a.tx = e[1]; a.tz = e[2]; a.tyaw = e[3]; if (a.cart && e.length > 11) { a.tcx = e[9]; a.tcz = e[10]; a.tcyaw = e[11]; } else if (a.cart) { a.tcx = a.cart.x; a.tcz = a.cart.z; a.tcyaw = a.cart.yaw; }
-      const A = a.anim; if (!A.playing(I)) { if (I.stride && !I.once) A.gait(I); else A.act(I, .25, e[5]); } else if (!A.next) { const d = I.once ? e[5] - A.a : e[5] - A.a - Math.round(e[5] - A.a); A.a = I.once ? Math.max(0, A.a + d * .3) : A.a + d * .12; }
-      a.st = I === a.card.fall || I === a.card.dead ? DOWN : 0;
+      const A = a.anim; if ((A.next || A.A) !== I) { if (I.stride && !I.once) A.gait(I); else A.act(I, .25, e[5]); } else if (!A.next) { const d = I.once ? e[5] - A.a : e[5] - A.a - Math.round(e[5] - A.a); A.a = I.once ? Math.max(0, A.a + d * .3) : A.a + d * .12; }
+      a.st = I.base === 'fall' || I.base === 'dead' ? DOWN : 0;
     }
     for (const a of this.list) if (a.mode === THEIRS && a.owner === id) { let here = false; for (let n = 0; n < Math.min(2, L.length); n++) if (Array.isArray(L[n]) && L[n][0] === a.i) here = true; if (!here) this.part(a); }
   }
@@ -690,7 +777,8 @@ export class Strays {
   /** Someone else's, drawn smoothly between the messages. */
   follow(a, dt) {
     const k = 1 - Math.exp(-dt * 9), age = clamp(since(this.t, a.tt), 0, .25), ox = a.px, oz = a.pz, oy = a.yaw; a.px += (a.tx + a.tvx * age - a.px) * k; a.pz += (a.tz + a.tvz * age - a.pz) * k; a.yaw += wrap(a.tyaw - a.yaw) * k; a.w = wrap(a.yaw - oy) / dt; a.y += (groundY(a.px, a.pz) - a.y) * (1 - Math.exp(-dt * 11));
-    a.real = clamp(((a.px - ox) * Math.sin(a.yaw) + (a.pz - oz) * Math.cos(a.yaw)) / dt, -3, 8); a.anim.step(dt, a.real, a.w, a.size); if (a.cart) { const c = a.cart; c.x += (a.tcx - c.x) * k; c.z += (a.tcz - c.z) * k; c.yaw += wrap(a.tcyaw - c.yaw) * k; }
+    const q = this.p; q.x = a.px; q.z = a.pz; this.ctx.collide.resolve(q, .26); a.px = q.x; a.pz = q.z; // between two messages the straight line may cut a corner
+    a.real = clamp(((a.px - ox) * Math.sin(a.yaw) + (a.pz - oz) * Math.cos(a.yaw)) / dt, -3, 8); a.lat = clamp(((a.px - ox) * Math.cos(a.yaw) - (a.pz - oz) * Math.sin(a.yaw)) / dt, -3, 3); { const own = a.anim.A.travel && !a.anim.next; a.anim.step(dt, own ? 0 : a.real, a.w, a.size, own ? 0 : a.lat); } if (a.cart) { const c = a.cart; c.x += (a.tcx - c.x) * k; c.z += (a.tcz - c.z) * k; c.yaw += wrap(a.tcyaw - c.yaw) * k; }
   }
 
   // ------------------------------------------------------------------------------------------- shots
@@ -716,7 +804,8 @@ export class Strays {
   way(a, gx, gz, dt) {
     const G = this.ground; a.pt -= dt; if (G.open(a.px, a.pz, gx, gz, true)) { a.pn = 0; a.wx = gx; a.wz = gz; return; }
     if ((a.pn === 0 && a.pt <= 0) || Math.hypot(gx - a.pgx, gz - a.pgz) > 1.6 || (a.pn > 0 && a.pt < -1.5)) { a.pn = Math.min(20, G.plan(a.px, a.pz, gx, gz, true, 5000)); a.pk = 0; a.pt = .8; a.pgx = gx; a.pgz = gz; for (let i = 0; i < a.pn * 2; i++) a.pts[i] = G.out[i]; }
-    if (!a.pn) { a.wx = gx; a.wz = gz; return; } while (a.pk < a.pn - 1 && Math.hypot(a.pts[a.pk * 2] - a.px, a.pts[a.pk * 2 + 1] - a.pz) < .55) a.pk++; a.wx = a.pts[a.pk * 2]; a.wz = a.pts[a.pk * 2 + 1];
+    if (!a.pn) { a.wx = gx; a.wz = gz; return; } while (a.pk < a.pn - 1) { const d = Math.hypot(a.pts[a.pk * 2] - a.px, a.pts[a.pk * 2 + 1] - a.pz); if (d < .22 || (d < 1.1 && G.open(a.px, a.pz, a.pts[a.pk * 2 + 2], a.pts[a.pk * 2 + 3], true))) a.pk++; else break; } // round the corner, not across it
+    a.wx = a.pts[a.pk * 2]; a.wz = a.pts[a.pk * 2 + 1];
   }
   feel(a, q, d) { return this.ground.open(a.px, a.pz, a.px + Math.sin(q) * d, a.pz + Math.cos(q) * d, true); }
   /** Lean out for walls ahead and for people coming the other way. */
@@ -741,14 +830,14 @@ export class Strays {
     }
     this.turn(a, dt, head, a.cart && a.cart.hold ? 1.7 : want ? R.turn : 2.3); const dv = want - a.v, up = Math.abs(want) > Math.abs(a.v) && want * a.v >= 0; a.v += clamp(dv, -(up ? R.acc : R.brake) * dt, (up ? R.acc : R.brake) * dt);
     this.move(a, dt, Math.sin(a.yaw) * a.v, Math.cos(a.yaw) * a.v); // the next faster gait once this one would have to scurry; a bit of slack so it does not flicker
-    const s = Math.abs(a.v) / (a.size * a.tempo), A = a.anim, fast = A.playing(K.hurry) || A.playing(K.flee), run = A.playing(K.flee); let I = !pushes ? base || K.walk : s > pace(K.push) * (A.playing(K.pushFast) ? 1.1 : 1.3) ? K.pushFast : a.st === TAIL && K.along ? K.along : a.st === LEAVE ? K.pushOff : K.push; if (I !== K.flee && !pushes) { if (s > pace(I) * (fast ? 1.12 : 1.34)) I = K.hurry; if (I === K.hurry && s > pace(K.hurry) * (run ? 1.12 : 1.36)) I = K.flee; } A.gait(I); return far;
+    const s = Math.abs(a.v) / (a.size * a.tempo), A = a.anim, fast = A.playing(K.hurry) || A.playing(K.flee), run = A.playing(K.flee); a.sqT -= dt; if (a.sqT <= 0) { a.sqT = 9 + a.rnd() * 9; a.seq++; } let I = !pushes ? base || K.walk : s > pace(K.push) * (A.playing(K.pushFast) ? 1.1 : 1.3) ? K.pushFast : a.st === TAIL && K.along ? (a.side > 0 && K.alongR ? K.alongR : K.along) : a.st === LEAVE ? K.pushOff : K.push; if (I !== K.flee && !pushes) { if (s > pace(I) * (fast ? 1.12 : 1.34)) I = K.hurry; if (I === K.hurry && s > pace(K.hurry) * (run ? 1.12 : 1.36)) I = K.flee; } A.gait(I === a.g ? I : this.take(a, I)); return far;
   }
   /** Sidesteps, facing you: for blocking and for the last few centimetres. */
   strafe(a, dt, gx, gz, vmax, face, feet) {
     if (!a.slide) { a.sx = Math.sin(a.yaw) * a.v; a.sz = Math.cos(a.yaw) * a.v; a.slide = true; } const dx = gx - a.px, dz = gz - a.pz, d = Math.hypot(dx, dz), s = d > .03 ? Math.min(vmax, d * 3.5) : 0, k = a.R.acc * 1.6 * dt, tx = d > .03 ? dx / d * s : 0, tz = d > .03 ? dz / d * s : 0;
-    a.sx += clamp(tx - a.sx, -k, k); a.sz += clamp(tz - a.sz, -k, k); const e = wrap(face - a.yaw); this.turn(a, dt, Math.abs(e) > .06 ? face : a.yaw, feet ? 3.2 : 1.6); a.v = 0; this.move(a, dt, a.sx, a.sz); const go = Math.hypot(a.sx, a.sz); a.anim.under = !feet || go < .04 ? 0 : a.sx * Math.sin(a.yaw) + a.sz * Math.cos(a.yaw) < -.3 * go ? -go : go;
+    a.sx += clamp(tx - a.sx, -k, k); a.sz += clamp(tz - a.sz, -k, k); const e = wrap(face - a.yaw); this.turn(a, dt, Math.abs(e) > .06 ? face : a.yaw, feet ? 3.2 : 1.6); a.v = 0; this.move(a, dt, a.sx, a.sz); // his feet follow by themselves: see Anim.steps
   }
-  halt(a, dt, face, rate = 2) { if (a.slide) { a.v = a.sx * Math.sin(a.yaw) + a.sz * Math.cos(a.yaw); a.slide = false; } a.anim.under = 0; this.turn(a, dt, Math.abs(wrap(face - a.yaw)) > .12 ? face : a.yaw, rate); a.v += clamp(-a.v, -a.R.brake * dt, a.R.brake * dt); this.move(a, dt, Math.sin(a.yaw) * a.v, Math.cos(a.yaw) * a.v); }
+  halt(a, dt, face, rate = 2) { if (a.slide) { a.v = a.sx * Math.sin(a.yaw) + a.sz * Math.cos(a.yaw); a.slide = false; } this.turn(a, dt, Math.abs(wrap(face - a.yaw)) > .12 ? face : a.yaw, rate); a.v += clamp(-a.v, -a.R.brake * dt, a.R.brake * dt); this.move(a, dt, Math.sin(a.yaw) * a.v, Math.cos(a.yaw) * a.v); }
   /** Sitting? Then get up first. True while that takes. */
   up(a, dt) { if (a.low) { const K = a.card, sat = K.rise && (a.anim.A === K.sit || K.down.includes(a.anim.A)); this.act(a, sat ? K.rise : K.stand, sat ? .3 : .8); a.low = false; a.wait = sat ? K.rise.dur : .85; } if (a.wait <= 0) return false; a.wait -= dt; a.v = 0; a.real = 0; return a.wait > 0; }
   /** The step itself: kerbs only with the light, no walls, nobody inside anybody. a.real = what really came of it, along his nose. */
@@ -757,10 +846,11 @@ export class Strays {
     if (road && !isRoad(ox, oz) && (this.rider(p.x, p.z) || !this.ground.light(this.t, p.x, p.z, Math.max(1.2, Math.min(2.6, pace(a.card.hurry)))))) { p.x = ox; p.z = oz; a.v = 0; a.sx = a.sz = 0; a.kerb += dt; } else if (Math.abs(vx) + Math.abs(vz) > .1) a.kerb = Math.max(0, a.kerb - dt * 3);
     const q = this.q; q.x = p.x; q.z = p.z; for (const f of this.ctx.movers) if (f !== this.mover) f(this.t, q, .3); // cars, bikes, couriers and the like push him too, but never faster than a quick step
     const mx = q.x - p.x, mz = q.z - p.z, far = Math.hypot(mx, mz); if (far > 1e-5) { const k = Math.min(1, 3 * dt / far); p.x += mx * k; p.z += mz * k; }
+    if (a.cart && a.cart.hold) { const g = a.card.gap, s = Math.sin(a.yaw) * g, k = Math.cos(a.yaw) * g; q.x = p.x + s; q.z = p.z + k; this.ctx.collide.resolve(q, .38); const mx = q.x - s - p.x, mz = q.z - k - p.z, m = Math.hypot(mx, mz); if (m > 1e-5) { const e = Math.min(1, 2.2 * dt / m); p.x += mx * e; p.z += mz * e; } } // what the cart runs into, he feels in his arms
     this.ctx.collide.resolve(p, .32);
     if (y.ok && a.st !== DOWN) this.apart(p, y.x, y.z, TUNE.body.keep, dt); for (let i = 0; i < this.fn; i++) this.apart(p, this.friends[i * 2], this.friends[i * 2 + 1], .66, dt); for (const s of this.list) if (s !== a && !s.gone && Math.abs(s.px - p.x) < .7 && Math.abs(s.pz - p.z) < .7) this.apart(p, s.px, s.pz, .66, dt);
     if (a.cart && !a.cart.hold && !a.anim.A.path && a.st !== DOWN) this.apart(p, a.cart.x, a.cart.z, .60, dt);
-    if (isRoad(p.x, p.z) && !isRoad(ox, oz) && !road) { p.x = ox; p.z = oz; } a.px = p.x; a.pz = p.z; a.y += (groundY(p.x, p.z) - a.y) * (1 - Math.exp(-dt * 11)); a.real = clamp(((p.x - ox) * Math.sin(a.yaw) + (p.z - oz) * Math.cos(a.yaw)) / dt, -3, 7);
+    this.ctx.collide.resolve(p, .30); if (isRoad(p.x, p.z) && !isRoad(ox, oz) && !road) { p.x = ox; p.z = oz; } a.px = p.x; a.pz = p.z; a.y += (groundY(p.x, p.z) - a.y) * (1 - Math.exp(-dt * 11)); a.real = clamp(((p.x - ox) * Math.sin(a.yaw) + (p.z - oz) * Math.cos(a.yaw)) / dt, -3, 7); a.lat = clamp(((p.x - ox) * Math.cos(a.yaw) - (p.z - oz) * Math.sin(a.yaw)) / dt, -3, 3);
   }
   apart(p, x, z, R, dt) { const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz); if (d < R && d > 1e-4) { const k = (R - d) * Math.min(1, dt * 9); p.x += dx / d * k; p.z += dz / d * k; } }
 
@@ -774,8 +864,8 @@ export class Strays {
   }
   /** A direction from you (as an angle) where he can stand and you still have a way out. */
   freeAngle(a, y, want, r) {
-    const G = this.ground, ok = (q, d) => G.spare(y.x + Math.sin(q) * d, y.z + Math.cos(q) * d);
-    for (const o of RATHER) { const q = want + o; if (ok(q, r) && ok(q, r * .75) && (ok(q + 1.75, .95) || ok(q - 1.75, .95))) { a.tight = false; return q; } } a.tight = true; return want;
+    const G = this.ground, C = this.ctx.collide, ok = (q, d) => G.spare(y.x + Math.sin(q) * d, y.z + Math.cos(q) * d), line = (q) => !C.sweep || C.sweep(y.x, y.z, y.x + Math.sin(q) * r, y.z + Math.cos(q) * r, .20) >= 1;
+    for (const o of RATHER) { const q = want + o; if (ok(q, r) && ok(q, r * .75) && line(q) && (ok(q + 1.75, .95) || ok(q - 1.75, .95))) { a.tight = false; return q; } } a.tight = true; return want;
   }
   /** Where to stand and how to turn so that the hand of clip c ends right in front of your eyes: fx, fz, fyaw. */
   stance(a, y, c, dt) {
@@ -790,9 +880,9 @@ export class Strays {
 
   go(a, st) {
     if (engaged(a.st) && !engaged(st) && a.mark === this.you && !a.counted) { a.counted = true; const T = TUNE.rhythm, m = a.R.menace; this.lastMenace = m; this.gap = span(this.pickR, T.calm) + (m > .6 ? span(this.pickR, T.afterHard) : 0); a.mem.last = this.t; }
-    if (st === LEAVE && a.cart && !a.cart.hold && a.st !== FETCH) { a.after = LEAVE; st = FETCH; } a.st = st; a.u = 0; a.fresh = true; if (st !== ASK) a.ready = false; a.anim.under = 0;
+    if (st === LEAVE && a.cart && !a.cart.hold && a.st !== FETCH) { a.after = LEAVE; st = FETCH; } a.st = st; a.u = 0; a.fresh = true; if (st !== ASK) a.ready = false; a.seq++; a.jt = 0;
   }
-  say(a, I, after, fade = .3) { a.sayI = I; a.after = after; a.sayFade = fade; this.go(a, SAY); }
+  say(a, I, after, fade = .3) { a.sayI = this.vary(a, I); a.after = after; a.sayFade = fade; this.go(a, SAY); }
   /** An ending of his own now and then, otherwise the plain one. */
   farewell(a, I, after = LEAVE) { if (a.card.letGo && a.anim.A.shake && !a.anim.next) return this.say(a, a.card.letGo, after); this.say(a, a.card.exit.length && a.rnd() < .5 ? this.pick(a, a.card.exit) : I, after); }
 
@@ -831,7 +921,8 @@ export class Strays {
         a.wary -= dt; if (a.wary <= 0) { a.wary = 1.1; if (engaged(a.st) && a.R.menace < .75 && a.st > NOTICE) for (const s of this.list) if (s.R.menace > a.R.menace + .4 && !s.gone && s.st !== DOWN && Math.hypot(s.px - a.px, s.pz - a.pz) < 3.6 && a.rnd() < .5) { this.say(a, a.card.flinch, LEAVE); break; } } // someone bigger is about
       }
     }
-    this.think(a, dt); if (a.mode === BASE) return; const g = a.anim.gaited || a.anim.gaitNext; a.anim.step(dt, a.slide && !g ? 0 : a.real, g ? a.w : 0, a.size); if (a.cart) this.roll(a, dt);
+    a.real = a.lat = 0; if (!this.danger(a, dt)) this.think(a, dt); if (a.mode === BASE) return; this.narrow(a, dt); const own = (a.anim.A.travel && !a.anim.next) || a.jt > 0; a.anim.step(dt, own ? 0 : a.real, a.w, a.size, own ? 0 : a.lat); // clips that travel bring their own feet
+    if (a.cart) this.roll(a, dt);
   }
   /** Someone from the crowd, or another stray, as a mark. */
   track(m, dt) { const w = m.w, x = w.stray ? w.px : w.x, z = w.stray ? w.pz : w.z; if (x === undefined || w.gone || Math.hypot(x - m.x, z - m.z) > 3) { m.ok = false; return; } const k = 1 - Math.exp(-dt * 6); m.vx += ((x - m.x) / dt - m.vx) * k; m.vz += ((z - m.z) / dt - m.vz) * k; m.x = x; m.z = z; m.speed = Math.hypot(m.vx, m.vz); m.wish = m.speed; m.wvx = m.vx; m.wvz = m.vz; m.still = m.speed < .25 ? m.still + dt : 0; if (m.speed > .3) { m.fx = m.vx / m.speed; m.fz = m.vz / m.speed; m.va = Math.atan2(m.fx, m.fz); } }
@@ -840,7 +931,7 @@ export class Strays {
     const y = a.mark, K = a.card, A = a.anim, R = a.R, W = this.want, first = a.fresh, you = !!y && y.isYou; a.fresh = false; a.u += dt; const face = y ? a.ang + PI : a.yaw;
     switch (a.st) {
       case NOTICE: {
-        if (first) { if (a.low) { const c = K.rise || K.stand; this.act(a, c, K.rise ? .3 : .8); a.hold = K.rise ? c.dur : 1; } else { this.act(a, K.spot, .28); a.hold = Math.min(3, K.spot.dur); } }
+        if (first) { if (a.low) { const c = K.rise || K.stand; this.act(a, c, K.rise ? .3 : .8); a.hold = K.rise ? c.dur : 1; } else { this.act(a, this.vary(a, K.spot), .28); a.hold = Math.min(3, K.spot.dur); } }
         this.halt(a, dt, face, 1.9); if (a.u < a.hold && !(A.done && A.playing(K.spot))) return; if (a.d > 36) return this.go(a, BACK);
         if (you && a.rnd() < R.doubt * (1.3 - a.bold)) return this.go(a, WATCH); a.after = CROSS; return this.go(a, a.cart && you ? FETCH : COME);
       }
@@ -871,18 +962,18 @@ export class Strays {
         a.off = y.speed > .55 && (y.vx * (y.x - a.px) + y.vz * (y.z - a.pz) > -.2 || y.speed > 1.4) ? a.off + dt : Math.max(0, a.off - dt * 2); if (a.off > (c.shake ? .6 : .42)) return this.walkedOn(a, y); return;
       }
       case BLOCK: {
-        if (first) { this.act(a, K.block, .24); a.blocks++; a.h = y.wish > .4 ? Math.atan2(y.wvx, y.wvz) : y.va; } const h = y.wish > .4 ? Math.atan2(y.wvx, y.wvz) : a.h; a.h += clamp(wrap(h - a.h), -2.6 * dt, 2.6 * dt); const gx = y.x + Math.sin(a.h) * 1.05, gz = y.z + Math.cos(a.h) * 1.05;
+        if (first) { this.act(a, this.vary(a, K.block), .24); a.blocks++; a.h = y.wish > .4 ? Math.atan2(y.wvx, y.wvz) : y.va; } const h = y.wish > .4 ? Math.atan2(y.wvx, y.wvz) : a.h; a.h += clamp(wrap(h - a.h), -2.6 * dt, 2.6 * dt); const gx = y.x + Math.sin(a.h) * 1.05, gz = y.z + Math.cos(a.h) * 1.05;
         const side = A.next ? null : A.A.travel, l = (gx - a.px) * Math.cos(a.yaw) - (gz - a.pz) * Math.sin(a.yaw); this.strafe(a, dt, gx, gz, side ? .45 : 1.2 * a.tempo, face, !side);
-        if (side) { const q = side(A.a) * a.size, v = (q - a.trav) / dt; a.trav = q; this.move(a, dt, Math.cos(a.yaw) * v, -Math.sin(a.yaw) * v); if (A.done) this.act(a, K.block, .16); } // the clip steps aside, the body goes exactly that far
-        else if (K.slideL && K.slideR && !A.next && A.A === K.block && Math.abs(l) > .26 && y.speed > .5) { this.act(a, l > 0 ? K.slideL : K.slideR, .12); a.trav = 0; }
+        if (side) { const q = side(A.a) * a.size, v = (q - a.trav) / dt; a.trav = q; this.move(a, dt, Math.cos(a.yaw) * v, -Math.sin(a.yaw) * v); if (A.done) this.act(a, this.vary(a, K.block), .16); } // the clip steps aside, the body goes exactly that far
+        else if (K.slideL && K.slideR && !A.next && A.A.base === K.block.base && Math.abs(l) > .26 && y.speed > .5) { this.act(a, l > 0 ? K.slideL : K.slideR, .12); a.trav = 0; }
         if (a.d < 1.5) W.slow = Math.max(W.slow, .30 * smooth((1.5 - a.d) / .4)); const ahead = (a.px - y.x) * Math.sin(a.h) + (a.pz - y.z) * Math.cos(a.h);
         if (y.still > .55) { a.heat += .12; return this.go(a, ASK); } if (this.through > 0 || !this.ground.spare(gx, gz) || a.u > 2.8) { a.side = -a.side; return this.go(a, TAIL); }
         if (ahead < .1 && a.u > .4) { a.heat += .08; if (a.blocks < a.maxBlocks && a.rnd() < .75) { a.style = 'front'; return this.go(a, COME); } return a.rnd() < .5 ? this.go(a, TAIL) : this.say(a, a.heat > .7 ? K.rage : K.reject, LEAVE); } return;
       }
       case TAIL: {
         if (first) { a.tail0 = you ? span(a.rnd, R.tail) * (.7 + .5 * a.bold) : a.tail0 || 2; a.gt = 0; a.seen = 0; a.off = 0; a.h = y.speed > .4 ? Math.atan2(y.vx, y.vz) : y.va; } if (y.speed > .5) a.h += clamp(wrap(Math.atan2(y.vx, y.vz) - a.h), -3 * dt, 3 * dt);
-        const back = a.who === 'shadow' && you, rolls = !!a.cart && a.cart.hold, r = back ? 1.2 : a.who === 'cupper' ? .84 : rolls ? 1.25 : 1.0; if (rolls || a.who === 'cupper') a.side = -1; /* on your right, so that his free hand and his eyes are on your side */ this.ring(a, y, back ? y.va + PI + a.side * .30 : a.h + a.side * (a.who === 'cupper' ? 1.15 : a.who === 'looming' ? 1.9 : 1.5), r, .3);
-        a.gt -= dt; if (a.gt <= 0) { a.g = this.pick(a, a.side > 0 ? K.movingR : K.moving, null); a.gt = 2.4 + a.rnd() * 2.8; } const gap = Math.hypot(this.tx - a.px, this.tz - a.pz); let v = Math.min(R.top, y.speed + gap * 1.3); if (gap < .12 && y.speed < .3) v = 0;
+        const back = a.who === 'shadow' && you, rolls = !!a.cart && a.cart.hold, r = back ? 1.2 : a.who === 'cupper' ? .84 : rolls ? 1.25 : 1.0; if (rolls ? !K.alongR : a.who === 'cupper' && !K.C.followR) a.side = -1; /* on your right, unless there is a take for the other side */ this.ring(a, y, back ? y.va + PI + a.side * .30 : a.h + a.side * (a.who === 'cupper' ? 1.15 : a.who === 'looming' ? 1.9 : 1.5), r, .3);
+        a.gt -= dt; if (a.gt <= 0 || (a.side !== a.gs && !rolls)) { a.gs = a.side; a.g = this.pick(a, a.side > 0 ? K.movingR : K.moving, null); a.gt = 2.4 + a.rnd() * 2.8; } const gap = Math.hypot(this.tx - a.px, this.tz - a.pz); let v = Math.min(R.top, y.speed + gap * 1.3); if (gap < .12 && y.speed < .3) v = 0;
         this.steer(a, dt, this.tx, this.tz, v, .10, y.still > .2 ? face : null, a.g); if (you && a.d < 1.3 && a.who !== 'shadow') W.slow = Math.max(W.slow, R.grip * (A.A.tug ? .8 : .4));
         if (y.still > (back ? .35 : .6)) return this.go(a, back ? MIRROR : ASK);
         if (back) { a.seen = a.look > .5 ? a.seen + dt : Math.max(0, a.seen - dt); if (a.seen > .3) { a.seen = 0; return this.go(a, MIRROR); } if (a.u > a.tail0) return this.go(a, POP); } // caught
@@ -923,12 +1014,12 @@ export class Strays {
         if ((far < .22 && Math.abs(wrap(c.yaw - a.yaw)) < .3) || (a.u > 5.5 && far < 1) || a.u > 45) { c.hold = true; c.ease = 0; c.v = 0; const n = a.after; a.after = LEAVE; if (n === CROSS && (!you || a.d > 24)) return this.go(a, BACK); return this.go(a, n === FETCH ? LEAVE : n); } return;
       }
       case SAY: {
-        if (first) { this.act(a, a.sayI, a.sayFade); a.hold = a.sayI.once ? a.sayI.dur + 1 : 1.6; if (you && a.sayI === K.rage && a.d < 3) a.pull = 1; } this.halt(a, dt, y && a.d < 14 ? face : a.yaw); if (a.pull === 1 && A.a > .3 && A.A === K.rage) { a.pull = 0; W.shake = Math.max(W.shake, .26); }
+        if (first) { this.act(a, a.sayI, a.sayFade); a.hold = a.sayI.once ? a.sayI.dur + 1 : 1.6; if (you && a.sayI.base === 'rage' && a.d < 3) a.pull = 1; } if (a.jt > 0) { a.jt -= dt; a.v = 0; a.slide = false; this.turn(a, dt, Math.atan2(-a.jx, -a.jz), 5); this.move(a, dt, a.jx * 2.4, a.jz * 2.4); } else this.halt(a, dt, y && a.d < 14 && !/^(glance|jumpBack)/.test(a.sayI.base) ? face : a.yaw); if (a.pull === 1 && A.a > .3 && A.A.base === 'rage') { a.pull = 0; W.shake = Math.max(W.shake, .26); }
         if ((A.done && A.playing(a.sayI)) || a.u > a.hold) return this.go(a, a.after); return;
       }
       case LEAVE: {
         if (first) { this.away(a, y ? y.x : a.px - Math.sin(a.yaw), y ? y.z : a.pz - Math.cos(a.yaw), 7, 13, .9); a.kerb = 0; } const far = this.steer(a, dt, a.gx, a.gz, a.dart ? R.top * 1.15 : pace(K.leave) * a.tempo, .5, null, a.dart ? K.hurry : K.leave);
-        if (far < .8 || a.u > 9 || a.kerb > 1) return this.go(a, y && a.d < 24 && a.rnd() < R.watch ? WATCH : BACK); return;
+        if (far < .8 || a.u > 9 || a.kerb > 1) { const n = y && a.d < 24 && a.rnd() < R.watch ? WATCH : BACK; if (n === BACK && !a.cart && y && a.d < 18 && K.glance.length && a.rnd() < .45) return this.say(a, this.pick(a, K.glance), BACK, .35); return this.go(a, n); } return; // one more look over the shoulder
       }
       case WATCH: { // from over there
         if (first) { this.act(a, this.pick(a, K.idle), .45); a.hold = 4 + a.rnd() * 5; } this.halt(a, dt, face, 1.6); if (A.done && !A.next) this.act(a, this.pick(a, K.idle), .45);
@@ -937,28 +1028,28 @@ export class Strays {
       }
       case BACK: return this.homeward(a, dt, first);
       case GUN: {
-        if (first) { this.act(a, a.low ? K.cower : a.who === 'looming' && a.bold > .5 ? K.spot : K.flinch, .12); a.hold = .9 + .4 * a.bold; } const aimed = y && y.drawn && a.look > .95; a.off = aimed ? 0 : a.off + dt;
+        if (first) { this.act(a, a.low ? K.cower : this.vary(a, a.who === 'looming' && a.bold > .5 ? K.spot : K.flinch), .12); a.hold = .9 + .4 * a.bold; } const aimed = y && y.drawn && a.look > .95; a.off = aimed ? 0 : a.off + dt;
         if (a.who === 'looming' && a.bold > .5) { if (a.u > a.hold && !A.playing(K.block) && !A.playing(K.stand)) this.act(a, a.temper > .5 ? K.block : K.stand, .4); if (a.u > a.hold) this.strafe(a, dt, a.px + Math.sin(a.ang) * 2, a.pz + Math.cos(a.ang) * 2, .55, face, true); else this.halt(a, dt, face); if (a.off > 1 || a.u > 4.5) return this.say(a, K.reject, LEAVE); return; } // hands where you can see them, slow steps back
         this.halt(a, dt, face); if (a.u < a.hold) return; a.gx = y ? y.x : a.px; a.gz = y ? y.z : a.pz; a.from = 1; a.dart = true; return this.go(a, a.who === 'cupper' || a.who === 'cartman' || (a.who === 'shadow' && a.bold < .4) ? COWER : FLEE);
       }
       case COWER: {
         if (first) { a.hold = 3 + a.rnd() * 3; a.off = 0; a.sx0 = a.from ? a.gx : y ? y.x : a.px; a.sz0 = a.from ? a.gz : y ? y.z : a.pz; a.from = 0; a.settle = a.cart && Math.hypot(a.cart.x - a.px, a.cart.z - a.pz) < 5 ? 1 : 0; if (a.cart) { a.cart.hold = false; a.cart.v = 0; } }
         if (a.settle) { const c = a.cart, q = Math.atan2(c.x - a.sx0, c.z - a.sz0), gx = c.x + Math.sin(q) * .98, gz = c.z + Math.cos(q) * .98; if (this.steer(a, dt, gx, gz, R.top, .16, q + PI, K.hurry) > .3 && a.u < 3.5) return; a.settle = 0; a.u = 0; } // behind the cart
-        if (!A.playing(K.cower)) this.act(a, K.cower, .3); this.halt(a, dt, a.yaw); a.off = y && y.drawn && a.d < 15 && a.look > .8 ? 0 : a.off + dt; if (a.u > a.hold && a.off > 2) return this.go(a, LEAVE); if (a.u > 15) return this.go(a, FLEE); return;
+        if (!A.playing(K.cower)) this.act(a, this.vary(a, K.cower), .3); this.halt(a, dt, a.yaw); a.off = y && y.drawn && a.d < 15 && a.look > .8 ? 0 : a.off + dt; if (a.u > a.hold && a.off > 2) return this.go(a, LEAVE); if (a.u > 15) return this.go(a, FLEE); return;
       }
       case FLEE: {
         if (first) { const x = a.from ? a.gx : y ? y.x : a.px, z = a.from ? a.gz : y ? y.z : a.pz; a.from = 0; if (a.cart) { a.cart.hold = false; a.cart.v = 0; } this.away(a, x, z, 15, 26, .6); a.kerb = 0; } const far = this.steer(a, dt, a.gx, a.gz, Math.max(R.top, pace(K.flee)) * 1.05, .6, null, K.flee);
         if (far < 1 || a.u > 9 || a.kerb > .8) { a.dart = false; return a.cart ? this.go(a, LEAVE) : this.go(a, a.rnd() < .4 ? WATCH : BACK); } return;
       }
       case DOWN: {
-        if (first) { this.act(a, K.fall, .10); a.hold = 18 + a.rnd() * 8; } a.v = 0; a.w = 0; a.real = 0; a.slide = false; if (A.playing(K.fall) && A.done) this.act(a, K.dead, .25); a.low = true; const o = this.you; let seen = o.ok && Math.hypot(a.px - o.x, a.pz - o.z) < 45 && (a.px - o.x) * o.fx + (a.pz - o.z) * o.fz > 0; for (let i = 0; i < this.fn; i++) if (Math.hypot(a.px - this.friends[i * 2], a.pz - this.friends[i * 2 + 1]) < 40) seen = true;
+        if (first) { a.jt = 0; this.act(a, this.vary(a, K.fall), .10); a.hold = 18 + a.rnd() * 8; } a.v = 0; a.w = 0; a.real = 0; a.slide = false; if (A.playing(K.fall) && A.done) this.act(a, K.C[A.A.ends] || K.dead, .25); a.low = true; const o = this.you; let seen = o.ok && Math.hypot(a.px - o.x, a.pz - o.z) < 45 && (a.px - o.x) * o.fx + (a.pz - o.z) * o.fz > 0; for (let i = 0; i < this.fn; i++) if (Math.hypot(a.px - this.friends[i * 2], a.pz - this.friends[i * 2 + 1]) < 40) seen = true;
         if (a.u > a.hold && !seen) a.gone = true; if (a.gone && a.u > a.hold + 60) { const q = a.pose(this.t, a.o); if (!o.ok || Math.hypot(q.x - o.x, q.z - o.z) > 40) { a.low = false; this.release(a); } } return; // nobody appears before your eyes
       }
       default: this.go(a, BACK);
     }
   }
   /** Is there a place for the cart where the shove would leave it: on the pavement, not in a wall, not in you? */
-  room(a, y) { const P = a.card.shove && a.card.shove.path; if (!P) return true; const s = Math.sin(a.yaw), k = Math.cos(a.yaw), x = a.px + P[72] * k + P[73] * s, z = a.pz + P[73] * k - P[72] * s; return this.ground.spare(x, z) && Math.hypot(x - y.x, z - y.z) > .85; }
+  room(a, y) { const P = a.card.shove && a.card.shove.path; if (!P) return true; const s = Math.sin(a.yaw), k = Math.cos(a.yaw), x = a.px + P[72] * k + P[73] * s, z = a.pz + P[73] * k - P[72] * s; const C = this.ctx.collide; return this.ground.spare(x, z) && (!C.clearBox || C.clearBox(x, z, .60, .94, a.yaw + P[74], .02)) && Math.hypot(x - y.x, z - y.z) > .85; }
   moving(a) { return a.who === 'looming' ? (a.blocks < a.maxBlocks ? BLOCK : TAIL) : a.who === 'twitch' ? CIRCLE : TAIL; }
   /** What his hands do to you while they are at it: a little drag, a tug, your eyes drawn to him. Never much. */
   press(a, y, c, dt) {
@@ -997,8 +1088,8 @@ export class Strays {
       c.x += (a.px + x * k + z * s - c.x) * q; c.z += (a.pz + z * k - x * s - c.z) * q; c.yaw += wrap(a.yaw + lerp(P[i + 2], P[i + 5], m) - c.yaw) * q; c.v = 0; return;
     }
     if (c.hold) { c.ease = Math.min(1, c.ease + dt / .8); const k = c.ease >= 1 ? 1 : 1 - Math.exp(-dt * (3 + 26 * c.ease * c.ease)), tx = a.px + Math.sin(a.yaw) * d, tz = a.pz + Math.cos(a.yaw) * d; c.x += (tx - c.x) * k; c.z += (tz - c.z) * k; c.yaw += wrap(a.yaw - c.yaw) * k; return; }
-    if (c.v <= 0) return; const y = this.you, nx = c.x + Math.sin(c.yaw) * c.v * dt, nz = c.z + Math.cos(c.yaw) * c.v * dt, fx = nx + Math.sin(c.yaw) * .5, fz = nz + Math.cos(c.yaw) * .5; c.v -= dt * 1.0;
-    if (isRoad(fx, fz) || !this.ground.spare(fx, fz) || (y.ok && Math.hypot(fx - y.x, fz - y.z) < .95 && Math.hypot(fx - y.x, fz - y.z) < Math.hypot(c.x - y.x, c.z - y.z))) { c.v = Math.max(0, c.v - dt * 14); if (c.v < .3) c.v = 0; return; } c.x = nx; c.z = nz;
+    if (c.v <= 0) return; const y = this.you, nx = c.x + Math.sin(c.yaw) * c.v * dt, nz = c.z + Math.cos(c.yaw) * c.v * dt, fx = nx + Math.sin(c.yaw) * .5, fz = nz + Math.cos(c.yaw) * .5, C = this.ctx.collide; c.v -= dt * 1.0;
+    if (isRoad(fx, fz) || !this.ground.spare(fx, fz) || (C.sweep && C.sweep(c.x, c.z, fx, fz, .24) < 1) || (y.ok && Math.hypot(fx - y.x, fz - y.z) < .95 && Math.hypot(fx - y.x, fz - y.z) < Math.hypot(c.x - y.x, c.z - y.z))) { c.v = Math.max(0, c.v - dt * 14); if (c.v < .3) c.v = 0; return; } c.x = nx; c.z = nz;
   }
   drawCarts(t) {
     if (this.frames < 3) { this.frames++; return; } // stay out of the city's one and only shadow drawing

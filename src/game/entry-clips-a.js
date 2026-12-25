@@ -45,10 +45,10 @@ function gait(K, C, sp, o = {}, fps = 30) {
 export const ENTRY_A = {
   // ───────────────────────── the executive ─────────────────────────
   executive(C, K) {
-    const { clip, common, ss, bell, during, tug, TAU, PI, SPACE } = K, D = C.D.fit, k = D.k, P = C.poses, sf = feetOf(C), up = faceUp(C), sx = D.at.lUpperArm.x / k, belly = D.coat(PI / 2, D.at.lUpperArm.y - .36 * k)[2] / k, out = {};
+    const { clip, common, beat, retime, ss, bell, during, tug, TAU, PI, SPACE } = K, D = C.D.fit, k = D.k, P = C.poses, sf = feetOf(C), up = faceUp(C), sx = D.at.lUpperArm.x / k, belly = D.coat(PI / 2, D.at.lUpperArm.y - .36 * k)[2] / k, out = {};
 
     // 1. AMONG HIS PEOPLE. Phone in the right hand, head tipped to it, the left arm doing the walking.
-    const phone = { sp: 'c', p: [-sx + .135, up(-.058), .135], f: [-.25, .62, -.72], n: [-1, 0, -.10], pole: [.6, -1, .12], c: [.62, .78, .55], lift: .06 };
+    const phone = { sp: 'c', p: [-sx + .135, up(-.058), .135], f: [-.25, .62, -.72], n: [-1, 0, -.10], pole: [.6, -1, .12], c: [.62, .78, .55], lift: .06, hug: true };
     out.stridePhone = gait(K, variant(C, { stand: { ...C.S.stand, h: .985 } }, { stride: 1.66, T: .96, lean: .055, yaw: .060, chest: .050, arm: .44, push: .86, strike: .36, roll: .034, fling: .050 }), {
       arms: [[[0, 'hang']], [[0, phone]]], live: [(ph) => [0, 0, .05 * Math.sin(TAU * ph), 0, .003 * Math.sin(TAU * ph * 4), 0], null],
       gaze: [[0, .04, .05, .07], [.30, .10, .10, .09], [.62, -.04, .04, .06], [1, .04, .05, .07]], face: [[0, -.0004, -.04, 0], [.4, .0006, -.02, 0], [1, -.0004, -.04, 0]], blink: [.36, .84],
@@ -62,7 +62,7 @@ export const ENTRY_A = {
       live: [(ph) => [0, 0, .45 * bell(ph - .285, .025), 0, 0, 0], null],
       pel: [[0, 0, 0, .012, .02, 0, 0], [.18, 0, -.004, .020, .02, 0, 0], [.42, .010, 0, 0, -.01, -.04, 0], [.70, .004, 0, 0, 0, -.01, 0], [1, ...NONE]], tor: [[0, .02, 0, 0, .02, 0, 0], [.24, .03, .02, 0, .02, .02, 0], [.50, 0, -.05, .02, 0, -.07, .02], [.80, 0, 0, 0, -.01, 0, 0], [1, ...NONE]],
       gaze: [[0, .04, .05, .07], [.10, .02, .10, .05], [.24, -.05, .30, .02], [.31, -.05, .28, .02], [.44, .03, .01, 0], [.66, .02, -.02, -.01], [1, 0, 0, 0]], eyes: [[0, .04, .05], [.07, -.08, .34], [.28, -.08, .36], [.35, .02, 0], [1, 0, 0]], follow: .10, blink: [.045, .33, .76],
-    }, 22), { starts: 'phone', free: snap(2.6, 22, .57), hit: snap(2.6, 22, .285), hand: [-.62, 1.13, .06] });
+    }, 22), { starts: 'phone', free: snap(2.6, 22, .57), hit: snap(2.6, 22, .285), hand: [-.62, 1.08, .06] });
 
     // Two fingers, no higher than the breast pocket. He looks away before the hand is down: it is settled.
     const flickA = { sp: 'c', p: [.055, -.235, .255], f: [-.34, -.42, .84], n: [-.15, -.84, -.46], pole: [.9, -1, -.2], c: [.30, .55, .30] }, flickB = { sp: 'c', p: [.115, -.200, .285], f: [.44, .22, .87], n: [-.10, -.96, .22], pole: [.9, -1, -.2], c: [.02, .30, .20], fwd: .04 };
@@ -90,14 +90,15 @@ export const ENTRY_A = {
     }, 15), { starts: 'slamHold', ends: 'slamHold', hand: [-.235, SPACE.table, .36] });
 
     // Lets the breath go, pushes off the wood, foot back under him; both hands take the jacket by its edges, one short pull, and it hangs right again.
-    const edge = { sp: 'c', p: [-sx + .125, -.335, belly + .062], f: [-.52, -.72, -.30], n: [-.20, -.15, -1], pole: [1, -.45, -.35], c: [.72, .85, .70] };
+    const edge = { sp: 'c', p: [-sx + .125, -.335, belly + .062], f: [-.52, -.72, -.30], n: [-.20, -.15, -1], pole: [1, -.45, -.35], c: [.72, .85, .70], hug: true };
     const pull = (ph) => { const a = tug(ph, .56, .040) + .45 * tug(ph, .655, .030); return [.08 * a, .08 * a, .05 * a, 0, -.050 * a, .006 * a]; };
-    out.recover = tag(clip(C, {
+    const recoverT = beat([[0, 0], [.35, .22], [1.42, 1.02], [2.66, 1.98], [3.8, 2.75]]);
+    out.recover = tag(clip(C, retime({
       dur: 3.8, once: true, from: braced, steps: [{ i: 0, ...sf[0], t0: .98, t1: 1.42, lift: .034 }], live: [pull, (ph) => pull(ph - .012)],
       arms: [[[0, 'fists'], [.14, 'fists'], [.32, 'loose', [.04, .02, 0]], [.47, edge, [.03, .02, .04]], [.70, edge], [.90, 'home', [.05, .03, .02]], [1, 'home']], [[0, 'fists'], [.11, 'fists'], [.29, 'loose', [.03, .02, 0]], [.45, edge, [.03, .02, .04]], [.69, edge], [.86, 'home', [.03, .02, .03]], [1, 'home']]],
       pel: [[0, ...over], [.09, -.012, -.064, -.050, .46, -.05, .012], [.30, -.020, -.016, -.016, .10, -.02, 0], [.44, 0, 0, 0, -.02, 0, 0], [.62, .006, 0, .004, 0, 0, 0], [1, ...NONE]], tor: [[0, ...bent], [.09, .17, .03, 0, .15, .02, 0], [.33, .05, 0, 0, .05, 0, 0], [.50, -.02, 0, 0, -.04, 0, 0], [.60, .01, 0, 0, -.01, 0, 0], [.80, -.01, 0, 0, -.02, 0, 0], [1, ...NONE]],
       gaze: [[0, ...glare], [.10, 0, .32, .02], [.24, -.04, .24, 0], [.42, .05, -.03, -.05], [.55, -.04, -.07, .06], [.70, 0, -.02, 0], [1, 0, 0, 0]], eyes: [[0, 0, 0], [.07, 0, .40], [.26, -.04, .28], [.36, 0, 0], [1, 0, 0]], shrug: (ph) => .055 * tug(ph, .52, .05) - .015 * tug(ph, .62, .05), face: [[0, ...anger], [.40, -.0004, -.04, 0], [1, 0, 0, 0]], blink: [.085, .34, .74],
-    }, 20), { starts: 'slamHold' });
+    }, recoverT), 27), { starts: 'slamHold' });
 
     // 3. HE HAS BEEN SITTING THERE. Forearms on the thighs, hands folded between the knees. Only a thumb moves.
     const dark = variant(C, { lap: ['lapUnder', 'lap'] }), fold = { ...P.lap, p: [.080, .158, .312], f: [-.84, -.34, .42] }, foldU = { ...P.lapUnder, p: [.090, .138, .298], f: [-.88, -.28, .38] }, low = [0, 0, 0, .21, 0, 0], round = [.17, .02, 0, .17, .02, 0], down = [0, .62, .02];
@@ -106,11 +107,12 @@ export const ENTRY_A = {
       pel: [[0, ...low], [1, ...low]], tor: [[0, ...round], [.45, .18, .03, .01, .19, .03, .01], [1, ...round]], gaze: [[0, ...down], [.40, -.05, .66, .04], [.70, .04, .64, 0], [1, ...down]], blink: [.24, .66],
     }, 12), { starts: 'sitDark', ends: 'sitDark', seated: true });
     // The eyes find us first. The head follows when it has decided to, the back last of all.
-    out.lookUp = tag(clip(dark, {
+    const lookUpT = beat([[0, 0], [.35, .15], [.92, .55], [2.5, 1.75], [4.3, 2.95], [5.4, 3.7]]);
+    out.lookUp = tag(clip(dark, retime({
       dur: 5.4, once: true, sat: 1, arms: [[[0, foldU], [.56, foldU], [.80, 'home', [.02, .02, -.01]], [1, 'home']], [[0, fold], [.52, fold], [.75, 'home', [.02, .03, -.01]], [1, 'home']]],
       pel: [[0, ...low], [.40, ...low], [.82, ...NONE], [1, ...NONE]], tor: [[0, ...round], [.30, ...round], [.62, .10, .02, 0, .06, .02, 0], [.88, -.01, 0, 0, -.02, 0, 0], [1, ...NONE]],
       gaze: [[0, ...down], [.17, ...down], [.46, .03, .15, .04], [.58, .02, .12, .04], [.80, 0, -.02, 0], [1, 0, 0, 0]], eyes: [[0, 0, .62], [.09, 0, .62], [.17, .02, .10], [.26, 0, .02], [1, 0, 0]], blink: [.085, .32, .66], face: [[0, -.0006, -.02, 0], [.20, .0010, 0, 0], [.5, -.0004, -.04, 0], [1, 0, 0, 0]],
-    }, 17), { starts: 'sitDark', ends: 'seated', seated: true });
+    }, lookUpT), 22), { starts: 'sitDark', ends: 'seated', seated: true });
     // No table in front of that chair, so the hands of the seated clips live in the lap instead: same names, same length.
     const chairOnly = common(dark); out.seated = chairOnly.seated; out.standUp = chairOnly.standUp;
 
@@ -121,44 +123,46 @@ export const ENTRY_A = {
     }, { cycles: 2, back: true }, 24);
 
     // Both palms on the steel, the weight behind them, the forehead a hand's breadth off it. Three breaths too many.
-    const WALL = .42, palmR = { sp: 'w', scale: false, p: [.205, 1.485, WALL - .032], f: [-.14, 1, .02], n: [0, -.02, 1], pole: [.75, -1, -.35], c: [.02, .05, .05], lift: .05 }, palmL = { ...palmR, p: [.245, 1.325, WALL - .032], f: [-.24, 1, .02], lift: .01 };
+    const WALL = .42, palmR = { sp: 'w', scale: false, p: [.205, 1.437, WALL - .032], f: [-.14, 1, .02], n: [0, -.02, 1], pole: [.75, -1, -.35], c: [.02, .05, .05], lift: .05 }, palmL = { ...palmR, p: [.245, 1.277, WALL - .032], f: [-.24, 1, .02], lift: .01 };
     const lean = [.010, -.018, .030, .16, .02, .010], stoop = [.08, .02, 0, .10, .02, .01], brow = [.04, .42, .05], worn = [-.0010, .08, 0];
     out.doorPress = tag(clip(variant(C, { breath: 1.75 }), {
       dur: 5.2, wind: 2.0, arms: [[[0, palmL]], [[0, palmR]]], pel: [[0, ...lean], [.40, .006, -.020, .036, .175, .02, .006], [.72, .014, -.019, .031, .165, .02, .014], [1, ...lean]], tor: [[0, ...stoop], [.42, .09, .02, 0, .115, .02, 0], [1, ...stoop]],
       gaze: [[0, ...brow], [.24, .07, .40, .06], [.48, 0, .47, .02], [.76, 0, .45, .03], [1, ...brow]], face: [[0, ...worn], [1, ...worn]], blink: [.12, ...shut(2.5, 3.6, 5.2), .90],
-    }, 13), { starts: 'doorPress', ends: 'doorPress', wall: WALL, hand: [-.205, 1.57, WALL] });
+    }, 13), { starts: 'doorPress', ends: 'doorPress', wall: WALL, hand: [-.205, 1.52, WALL] });
 
     // The right hand comes off the door and goes to the knot: left, right, down. The chin gets out of its way. Then the other hand can leave too.
-    out.loosenTie = tag(clip(C, {
+    const loosenTieT = beat([[0, 0], [.25, .10], [.94, .65], [2.23, 1.70], [3.6, 2.7]]);
+    out.loosenTie = tag(clip(C, retime({
       dur: 3.6, once: true, arms: [[[0, palmL], [.54, palmL], [.80, 'home', [.07, .02, -.03]], [1, 'home']], [[0, palmR], [.07, palmR], [.26, 'tie', [.05, -.05, -.03]], [.62, 'tie'], [.84, 'home', [.04, 0, .04]], [1, 'home']]],
       live: [(ph) => { const a = tug(ph, .36, .035), b = tug(ph, .45, .035), c = ss(.50, .57, ph) * ss(.72, .62, ph); return [.12 * (a + b + c), .12 * (a + b + c), .1 * c, .022 * a - .022 * b, -.012 * (a + b) - .050 * c, .012 * c]; }, null],
       pel: [[0, ...lean], [.20, .012, -.012, .022, .10, -.02, .010], [.56, .010, -.004, .006, .02, 0, .004], [.82, 0, 0, 0, 0, 0, 0], [1, ...NONE]], tor: [[0, ...stoop], [.22, .05, .05, 0, .06, .05, 0], [.40, .02, .02, 0, 0, .02, 0], [.60, .04, 0, 0, .03, 0, 0], [.80, 0, 0, 0, -.01, 0, 0], [1, ...NONE]],
       gaze: [[0, ...brow], [.10, .04, .34, .04], [.28, 0, .04, 0], [.36, -.13, -.10, .12], [.45, .13, -.12, -.12], [.55, 0, -.06, 0], [.70, .02, .16, .02], [.88, 0, .02, 0], [1, 0, 0, 0]], face: [[0, ...worn], [.40, -.0014, -.04, 0], [.66, .0004, .05, 0], [1, 0, 0, 0]], blink: [.05, .33, ...shut(2.12, 2.5, 3.6), .90], shrug: (ph) => .035 * ss(.48, .60, ph) * ss(.76, .64, ph),
-    }, 20), { starts: 'doorPress', wall: WALL });
+    }, loosenTieT), 26), { starts: 'doorPress', wall: WALL });
 
     // One long breath with the eyes shut, the knot put back where it belongs, and he turns round: five steps on the spot, the man we know.
     // Made twice, once seen from the start and once from the end; in the middle of the turn both are the same pose, so either end is exactly `stand`.
     const turnDur = 5.4, walkRound = [{ i: 0, x: .055, z: -.082, yaw: 1.05, t0: 2.62, t1: 3.02 }, { i: 1, x: .020, z: .108, yaw: 1.75, t0: 3.05, t1: 3.45 }, { i: 0, x: -.083, z: -.056, yaw: 2.55, t0: 3.48, t1: 3.88 }, { i: 1, ...spin(sf[1], PI), t0: 3.90, t1: 4.28 }, { i: 0, ...spin(sf[0], PI), t0: 4.30, t1: 4.64 }];
-    const half = (y, auto) => clip(C, {
+    const T = beat([[0, 0], [.54, .30], [1.13, .75], [1.90, 1.20], [2.62, 1.65], [4.64, 3.38], [5.4, 4.0]]), half = (y, auto) => clip(C, retime({
       dur: turnDur, once: true, auto, move: () => .3, follow: .16, from: sf.map((f) => spin(f, y)), steps: walkRound.map((q) => spin(q, y)),
       arms: [[[0, 'home'], [.40, 'home'], [.50, 'go', [.04, .02, .02]], [.82, 'go'], [1, 'home', [.04, .02, .02]]], [[0, 'home'], [.10, 'home'], [.21, 'tie', [.03, .02, .04]], [.35, 'tie'], [.47, 'go', [.03, 0, .04]], [1, 'home']]],
       live: [(ph) => { const a = ss(.22, .27, ph) * ss(.37, .33, ph); return [.10 * a, .10 * a, 0, .006 * tug(ph, .30, .02), .024 * a, -.006 * a]; }, null],
       pel: [[0, ...NONE], [.12, 0, .002, -.006, -.02, 0, 0], [.40, ...NONE], [1, ...NONE]], tor: [[0, ...NONE], [.13, -.025, 0, 0, -.05, 0, 0], [.26, -.01, 0, 0, -.02, 0, 0], [.42, ...NONE], [1, ...NONE]], shrug: (ph) => .045 * bell(ph - .13, .06) - .012 * bell(ph - .25, .06),
       gaze: [[0, y, 0, 0], [.12, y, -.08, 0], [.22, y + .06, -.08, -.05], [.31, y - .05, -.09, .05], [.40, y, .04, 0], [.49, y + .42, .10, 0], [.60, y + 1.45, .06, 0], [.73, y + 2.62, .03, 0], [.84, y + PI, 0, 0], [1, y + PI, 0, 0]], blink: [...shut(.30, .95, turnDur), .385, .52, .80], face: [[0, 0, 0, 0], [.14, .0008, .03, 0], [.34, -.0004, -.03, 0], [1, 0, 0, 0]],
-    }, 18), seam = .88, first = half(0, (ph) => ss(.42, .48, ph)), second = half(-PI, (ph) => ss(1, .89, ph)), after = turned(second.pose, PI);
+    }, T), 24), seam = T.ph(.88), first = half(0, (ph) => ss(.42, .48, ph)), second = half(-PI, (ph) => ss(1, .89, ph)), after = turned(second.pose, PI);
     out.collect = tag({ ...first, pose: (ph, B) => (ph < seam ? first.pose(ph, B) : after(ph, B)), travel: { from: [0, 0], to: [0, 0], yaw: PI } }, {});
     return out;
   },
 
   // ───────────────────────── the elegant one ─────────────────────────
   elegant(C, K) {
-    const { clip, ss, bell } = K, k = C.D.fit.k, sf = feetOf(C), out = {};
+    const { clip, beat, retime, ss, bell } = K, k = C.D.fit.k, sf = feetOf(C), out = {};
 
     // 1. AFTER THE SEARCH. She takes the room in once, corner by corner: the eyes are there long before the chin. The guards are not part of it.
-    out.survey = tag(clip(C, {
+    const surveyT = beat([[0, 0], [.40, .25], [1.23, .95], [2.02, 1.35], [3.25, 2.45], [4.03, 2.85], [5.04, 3.65], [5.6, 4.0]]);
+    out.survey = tag(clip(C, retime({
       dur: 5.6, once: true, follow: .24, pel: [[0, ...NONE], [.24, .012, 0, 0, 0, .05, .010], [.40, .012, 0, 0, 0, .05, .010], [.62, -.020, -.002, 0, 0, -.05, -.014], [.78, -.018, -.002, 0, 0, -.04, -.012], [1, ...NONE]],
       gaze: [[0, 0, 0, 0], [.07, 0, -.01, 0], [.22, .60, -.02, .02], [.36, .68, 0, .03], [.58, -.52, .02, -.02], [.72, -.60, .01, -.03], [.90, 0, -.01, 0], [1, 0, 0, 0]], eyes: [[0, 0, 0], [.09, .74, -.01], [.33, .80, .01], [.42, -.62, .04], [.70, -.72, .01], [.78, .02, 0], [1, 0, 0]], blink: [.385, .765], face: [[0, 0, 0, 0], [.30, .0006, 0, 0], [.66, -.0004, -.02, 0], [1, 0, 0, 0]],
-    }, 14), {});
+    }, surveyT), 19), {});
 
     // 2. ALREADY THERE, her back to us. Joins `turnBack` (and `away`): same feet, same hands. Once the chin moves a little toward the shoulder. She has heard.
     const AWAY = 2.65, turnedFeet = [{ x: -.080 * k, z: -.045 * k, yaw: 2.80 }, { x: .080 * k, z: .050 * k, yaw: 2.50 }];
@@ -181,29 +185,31 @@ export const ENTRY_A = {
     out.glide = gait(K, variant(C, { stand: { ...C.S.stand, h: .974 } }, { stride: 1.50, T: .94, lean: .026, roll: .030, shift: .004, yaw: .10, chest: .050, arm: .19, fling: .105, sway: .030, lift: .046 }), { arms: [[[0, 'go']], [[0, 'go']]], gaze: [[0, 0, -.01, 0], [.5, 0, -.012, 0], [1, 0, -.01, 0]], face: [[0, -.0006, -.05, 0], [1, -.0006, -.05, 0]], blink: [] }, {}, 32);
     // The back of the hand to us, the palm to him. It goes up fast, stands absolutely still, and closes. Her head has not moved.
     const halt = { sp: 'h', p: [.150, .015, .205], f: [.05, 1, .06], n: [.14, .05, -1], pole: [.55, -1, .10], c: [.03, .08, .12], lift: .05 }, stop = snap(3.6, 22, .20);
-    out.silence = tag(clip(C, {
+    const silenceT = beat([[0, 0], [.80, .80], [2.20, 1.55], [3.17, 2.40], [3.6, 2.7]]);
+    out.silence = tag(clip(C, retime({
       dur: 3.6, once: true, still: .6, arms: [null, [[0, 'home'], [.045, 'home'], [stop, halt, [.05, -.03, .05]], [.64, halt], [.88, 'home', [.04, .01, .04]], [1, 'home']]], live: [(ph) => { const c = ss(.50, .60, ph) * ss(.84, .70, ph); return [1.05 * c, 1.12 * c, .6 * c, 0, .014 * bell(ph - stop - .012, .018), 0]; }, null],
       tor: [[0, ...NONE], [.10, 0, .02, 0, 0, .02, 0], [.24, -.010, -.02, 0, -.018, -.03, 0], [.66, -.008, -.02, 0, -.014, -.02, 0], [1, ...NONE]], gaze: [[0, 0, 0, 0], [.22, -.04, -.035, .01], [.60, -.05, -.025, .02], [.84, 0, 0, 0], [1, 0, 0, 0]], eyes: [[0, 0, 0], [.12, -.02, 0], [.30, -.38, .03], [.50, -.40, .04], [.62, 0, 0], [1, 0, 0]], blink: [.63], face: [[0, 0, 0, 0], [.24, .0006, -.03, 0], [.62, -.0004, -.04, 0], [1, 0, 0, 0]],
-    }, 22), { hit: stop, hand: [-.32, 1.56, .22] });
+    }, silenceT), 28), { hit: silenceT.ph(stop), hand: [-.32, 1.50, .22] });
     return out;
   },
 
   // ───────────────────────── the heavy ─────────────────────────
   heavy(C, K) {
-    const { clip, ss, bell, tug, TAU, SPACE } = K, D = C.D.fit, k = D.k, P = C.poses, sf = feetOf(C), up = faceUp(C), sx = D.at.lUpperArm.x / k, wrap = (ph, at, w) => bell(ph - at, w) + bell(ph - at - 1, w) + bell(ph - at + 1, w), out = {};
+    const { clip, beat, retime, ss, bell, tug, TAU, SPACE } = K, D = C.D.fit, k = D.k, P = C.poses, sf = feetOf(C), up = faceUp(C), sx = D.at.lUpperArm.x / k, wrap = (ph, at, w) => bell(ph - at, w) + bell(ph - at - 1, w) + bell(ph - at + 1, w), out = {};
 
     // 1. WITH HIS CREW. Takes the width of two men and all the time he wants.
     out.swagger = gait(K, variant(C, { post: [.010, .020, .10] }, { stride: 1.28, T: 1.24, track: .142, toeOut: .30, roll: .085, shift: .034, chest: .18, yaw: .085, arm: .31, sling: .075, lean: .012 }), { arms: [[[0, 'go']], [[0, 'go']]], tor: [[0, 0, 0, .012, 0, 0, .010], [.5, 0, 0, -.012, 0, 0, -.010], [1, 0, 0, .012, 0, 0, .010]], gaze: [[0, .03, .01, -.02], [.5, -.03, .01, .02], [1, .03, .01, -.02]] }, {}, 28);
     // One look along each wall, long enough for every face. Then the chin: out.
     const jerk = snap(4.6, 20, .655);
-    out.headJerk = tag(clip(C, {
+    const headJerkT = beat([[0, 0], [.60, .42], [1.20, .80], [1.98, 1.42], [2.44, 1.72], [3.01, 2.25], [3.50, 2.65], [4.6, 3.4]]);
+    out.headJerk = tag(clip(C, retime({
       dur: 4.6, once: true, follow: .26, pel: [[0, ...NONE], [.20, .018, -.002, 0, 0, .05, .014], [.44, -.020, -.002, 0, 0, -.05, -.014], [.70, -.016, -.002, 0, 0, -.06, -.010], [1, ...NONE]], tor: [[0, ...NONE], [.59, .02, .02, 0, .02, .02, 0], [jerk + .02, -.01, -.05, .02, -.02, -.07, .03], [.80, 0, -.02, 0, 0, -.02, 0], [1, ...NONE]],
       gaze: [[0, 0, 0, 0], [.13, .58, .02, .01], [.26, .68, .04, .03], [.43, -.50, .03, 0], [.53, -.58, .05, .01], [.60, -.34, .16, -.07], [jerk, -.80, -.09, .17], [.76, -.74, -.05, .13], [.92, 0, 0, 0], [1, 0, 0, 0]], eyes: [[0, 0, 0], [.07, .78, .02], [.27, .82, .04], [.34, -.62, .04], [.70, -.74, 0], [.82, 0, 0], [1, 0, 0]],
       shrug: (ph) => .030 * bell(ph - jerk, .04), face: [[0, 0, 0, 0], [.5, -.0008, -.05, 0], [jerk, .0014, 0, 0], [.85, 0, 0, 0], [1, 0, 0, 0]], blink: [.315, .59, .84],
-    }, 20), { hit: jerk });
+    }, headJerkT), 26), { hit: headJerkT.ph(jerk) });
 
     // 2. SOMEBODY GOT HIM. Left hand flat on the ribs, left leg only good for a moment, so the right one hurries. The toe scrapes.
-    const side = { sp: 'r', p: [.268, .200, .078], f: [-.66, -.12, .74], n: [-.75, 0, -.66], pole: [.8, -.25, -1], c: [.10, .14, .15], lift: .02 }, pain = [-.0012, .06, 0], sore = [.10, .05, -.085, .06, .03, -.045];
+    const side = { sp: 'r', p: [.268, .200, .078], f: [-.66, -.12, .74], n: [-.75, 0, -.66], pole: [.8, -.25, -1], c: [.10, .14, .15], lift: .02, hug: true }, pain = [-.0012, .06, 0], sore = [.10, .05, -.085, .06, .03, -.045];
     out.limp = gait(K, variant(C, { stand: { ...C.S.stand, h: .972 }, breath: 1.36 }, { stride: .84, T: 1.36, lean: .03, arm: .20, chest: .06, yaw: .05, roll: .050, shift: .020, lift: .046, push: .62, strike: .20, track: .118 }), {
       arms: [[[0, side]], [[0, 'loose']]], wind: 1.6, tor: [[0, ...sore], [.20, .16, .07, -.150, .09, .03, -.075], [.56, ...sore], [1, ...sore]], ride: (ph) => [.010 * wrap(ph, .20, .12), -.020 * wrap(ph, .20, .13), 0, .03 * wrap(ph, .20, .14), 0, 0],
       gaze: [[0, 0, .13, -.04], [.22, .02, .26, -.09], [.60, 0, .13, -.04], [1, 0, .13, -.04]], face: [[0, ...pain], [.22, -.0022, .10, .012], [.60, ...pain], [1, ...pain]], blink: [.21],
@@ -223,12 +229,13 @@ export const ENTRY_A = {
       dur: 4.6, wind: 2.3, arms: [[[0, side]], [[0, 'table']]], pel: [[0, ...prop], [.48, -.038, -.056, -.056, .375, -.06, .012], [1, ...prop]], tor: [[0, ...hung], [.50, .175, .06, -.10, .16, .04, -.055], [1, ...hung]], gaze: [[0, ...floor], [.30, .05, .70, -.08], [.58, .01, .46, -.04], [.72, .01, .48, -.04], [1, ...floor]], face: [[0, ...pain], [.40, -.0020, .10, .014], [1, ...pain]], blink: [...shut(1.2, 1.7, 4.6), .70],
     }, 14), { starts: 'propTable', ends: 'propTable', hand: [-.205, SPACE.table, .45] });
     // Up. Not yet. Up. The hand on the ribs is the last to give in.
-    out.forceUp = tag(clip(C, {
+    const forceUpT = beat([[0, 0], [.44, .28], [1.19, .92], [2.02, 1.35], [2.90, 2.15], [3.60, 2.70], [4.4, 3.2]]);
+    out.forceUp = tag(clip(C, retime({
       dur: 4.4, once: true, arms: [[[0, side], [.76, side], [.95, 'home', [.04, 0, .02]], [1, 'home']], [[0, 'table'], [.52, 'table'], [.76, 'home', [.03, .03, -.02]], [1, 'home']]],
       pel: [[0, ...prop], [.10, -.034, -.070, -.062, .42, -.06, .010], [.27, -.034, -.032, -.050, .23, -.04, .010], [.37, -.036, -.044, -.054, .29, -.04, .012], [.46, -.034, -.048, -.054, .30, -.04, .012], [.66, -.020, -.008, -.008, .05, 0, .006], [.82, -.006, 0, .004, -.02, 0, 0], [1, ...NONE]],
       tor: [[0, ...hung], [.11, .19, .06, -.09, .17, .04, -.05], [.28, .11, .04, -.10, .08, .02, -.05], [.40, .15, .05, -.11, .12, .03, -.06], [.48, .15, .05, -.10, .12, .03, -.05], [.70, .03, .01, -.04, .02, 0, -.02], [.86, -.02, 0, 0, -.03, 0, 0], [1, ...NONE]],
       gaze: [[0, ...floor], [.10, .03, .72, -.06], [.27, 0, .24, -.02], [.38, 0, .44, -.08], [.47, 0, .40, -.07], [.64, 0, .02, -.02], [.84, 0, -.03, 0], [1, 0, 0, 0]], eyes: [[0, .03, .62], [.13, 0, .40], [.26, 0, .04], [.38, 0, .40], [.48, 0, .05], [1, 0, 0]], face: [[0, ...pain], [.24, -.0024, -.14, .010], [.40, -.0024, .10, .016], [.60, -.0022, -.16, .008], [.84, -.0004, -.02, 0], [1, 0, 0, 0]], shrug: (ph) => .035 * bell(ph - .24, .08) + .045 * bell(ph - .58, .08), blink: [.07, .375, .41, .72],
-    }, 19), { starts: 'propTable', hand: [-.205, SPACE.table, .45] });
+    }, forceUpT), 25), { starts: 'propTable', hand: [-.205, SPACE.table, .45] });
 
     // 3. THE CASE. Both hands under it, the belly helps, the back leans away from it, the feet stay close to the ground.
     const under = { sp: 'r', p: [.165, .080, .288], f: [-.10, .03, 1], n: [-.12, 1, -.02], pole: [.7, -.4, -1], c: [.12, .16, .10], lift: -.03 }, load = { size: [.44, .26, .20], carry: [0, 1.165, .405], fromHands: [0, .150, .075], table: [0, SPACE.table + .13, .47] };
@@ -244,14 +251,15 @@ export const ENTRY_A = {
     }, 30), { starts: 'carry', hit: blow, free, hand: [-.175, .895, .44], load });
     // One shoulder, then the other, up and back and down; the neck gives way to each.
     const rise = { ...P.loose, lift: .20, fwd: .12 }, behind = { ...P.loose, lift: .11, fwd: -.20, c: [.62, .72, .4] }, heavyArm = { ...P.loose, lift: -.03, fwd: -.05 };
-    out.rollShoulders = tag(clip(C, {
+    const rollShouldersT = beat([[0, 0], [.23, .12], [2.47, 1.95], [3.27, 2.50], [3.8, 2.9]]);
+    out.rollShoulders = tag(clip(C, retime({
       dur: 3.8, once: true, arms: [[[0, 'home'], [.26, 'home'], [.38, rise], [.51, behind], [.65, heavyArm], [.86, 'home'], [1, 'home']], [[0, 'home'], [.06, 'home'], [.18, rise], [.31, behind], [.45, heavyArm], [.70, 'home'], [1, 'home']]],
       pel: [[0, ...NONE], [.26, -.022, -.002, 0, 0, -.03, -.016], [.52, .022, -.002, 0, 0, .03, .016], [.80, .004, 0, 0, 0, 0, 0], [1, ...NONE]], tor: [[0, ...NONE], [.24, -.01, -.03, .04, -.03, -.04, .05], [.44, -.02, .03, -.04, -.04, .05, -.05], [.62, -.02, 0, 0, -.05, 0, 0], [.84, .01, 0, 0, .01, 0, 0], [1, ...NONE]],
       gaze: [[0, 0, 0, 0], [.18, .06, .04, -.20], [.31, .08, .03, -.28], [.48, -.08, .05, .26], [.60, -.08, .02, .28], [.76, 0, -.03, 0], [1, 0, 0, 0]], eyes: [[0, 0, 0], [.20, .04, .04], [.55, -.04, .04], [.70, 0, 0], [1, 0, 0]], blink: [.24, ...shut(1.9, 2.2, 3.8), .80],
-    }, 17), {});
+    }, rollShouldersT), 22), {});
 
     // 4. ALL THOSE STAIRS. Hands on the thighs, arms locked, the back going up and down.
-    const bowed = [0, -.075, -.145, .55, 0, 0], hump = [.24, 0, 0, .20, 0, 0], floorLook = [0, .86, 0], onThigh = { sp: 'w', scale: false, p: [.155, .725, .075], f: [-.26, -.80, .55], n: [-.08, -.52, -.85], pole: [1, .1, -.35], c: [.22, .28, .20], touch: 1, lift: .06 };
+    const bowed = [0, -.075, -.145, .55, 0, 0], hump = [.24, 0, 0, .20, 0, 0], floorLook = [0, .86, 0], onThigh = { sp: 'w', scale: false, p: [.155, .717, .075], f: [-.26, -.80, .55], n: [-.08, -.52, -.85], pole: [1, .1, -.35], c: [.22, .28, .20], touch: 1, lift: .06, hug: true };
     const spent = [.0008, .08, .030], puffed = variant(C, { breath: 1.7 }), gasp = (n) => (ph) => .030 * Math.sin(TAU * ph * n);
     out.winded = tag(clip(puffed, {
       dur: 5.1, wind: 3.0, arms: [[[0, onThigh]], [[0, onThigh]]], shrug: gasp(3), pel: [[0, ...bowed], [.46, .012, -.078, -.142, .56, 0, .010], [1, ...bowed]], tor: [[0, ...hump], [.50, .25, .02, 0, .23, .02, 0], [1, ...hump]],
@@ -259,18 +267,20 @@ export const ENTRY_A = {
     }, 16), { starts: 'winded', ends: 'winded', hand: [-.15, .66, .11] });
     // One finger, and not even his head with it at first. The finger goes up and down with the lungs.
     const finger = { sp: 'h', p: [.095, -.105, .390], f: [-.04, 1, .10], n: [-.12, -.10, 1], pole: [.65, -1, -.10], c: [.02, 1.35, .95], fwd: .06 };
-    out.oneMoment = tag(clip(puffed, {
+    const oneMomentT = beat([[0, 0], [.17, .08], [.92, .75], [2.24, 1.65], [3.06, 2.40], [3.4, 2.7]]);
+    out.oneMoment = tag(clip(puffed, retime({
       dur: 3.4, once: true, wind: 3.0, shrug: gasp(2), arms: [[[0, onThigh]], [[0, onThigh], [.05, onThigh], [.27, finger, [.06, .02, .05]], [.66, finger], [.90, onThigh, [.05, .02, .06]], [1, onThigh]]], live: [(ph) => { const w = ss(.22, .30, ph) * ss(.72, .64, ph); return [0, 0, 0, 0, .014 * w * Math.sin(TAU * ph * 2), 0]; }, null],
       pel: [[0, ...bowed], [.24, .026, -.078, -.142, .53, .03, .012], [.66, .026, -.078, -.142, .53, .03, .012], [1, ...bowed]], tor: [[0, ...hump], [.28, .22, -.05, 0, .18, -.06, 0], [.64, .22, -.05, 0, .19, -.06, 0], [1, ...hump]],
       gaze: [[0, ...floorLook], [.22, 0, .84, 0], [.42, -.03, .36, .05], [.60, -.03, .38, .05], [.82, 0, .82, 0], [1, ...floorLook]], eyes: [[0, 0, .86], [.24, 0, .80], [.33, 0, .06], [.60, 0, .04], [.70, 0, .80], [1, 0, .86]], face: [[0, ...spent], [.40, .0016, .06, .020], [.80, ...spent], [1, ...spent]], blink: [.12, .30, .69],
-    }, 20), { starts: 'winded', ends: 'winded', hit: snap(3.4, 20, .27), hand: [-.35, 1.24, .62] });
+    }, oneMomentT), 25), { starts: 'winded', ends: 'winded', hit: oneMomentT.ph(.27), hand: [-.35, 1.24, .62] });
     // Pushes himself up along his own legs; the hand goes from the brow down into the beard and throws it off. Nearly himself.
-    const overBrow = { sp: 'c', p: [-sx + .095, up(-.010), .188], f: [-.52, .83, -.18], n: [-.18, -.10, -1], pole: [.60, -1, .10], c: [.14, .18, .25], lift: .08 }, overBeard = { ...overBrow, p: [-sx + .080, up(-.135), .182], f: [-.46, .86, -.20], c: [.42, .48, .35], lift: .04 }, flung = { ...P.loose, p: [P.loose.p[0] + .045, P.loose.p[1] + .110, P.loose.p[2] + .070], c: [.06, .10, .10] };
-    out.wipeFace = tag(clip(puffed, {
+    const overBrow = { sp: 'c', p: [-sx + .095, up(-.010), .188], f: [-.52, .83, -.18], n: [-.18, -.10, -1], pole: [.60, -1, .10], c: [.14, .18, .25], lift: .08, hug: true }, overBeard = { ...overBrow, p: [-sx + .080, up(-.135), .182], f: [-.46, .86, -.20], c: [.42, .48, .35], lift: .04 }, flung = { ...P.loose, p: [P.loose.p[0] + .045, P.loose.p[1] + .110, P.loose.p[2] + .070], c: [.06, .10, .10] };
+    const wipeFaceT = beat([[0, 0], [.50, .30], [1.50, 1.10], [1.76, 1.25], [2.64, 1.95], [3.26, 2.45], [4.4, 3.3]]);
+    out.wipeFace = tag(clip(puffed, retime({
       dur: 4.4, once: true, wind: 2.0, arms: [[[0, onThigh], [.25, onThigh], [.50, 'home', [.05, .02, .02]], [1, 'home']], [[0, onThigh], [.12, onThigh], [.34, overBrow, [.06, .02, .07]], [.40, overBrow], [.60, overBeard], [.74, flung, [.05, 0, .07]], [.92, 'home'], [1, 'home']]],
       pel: [[0, ...bowed], [.09, 0, -.088, -.145, .58, 0, 0], [.40, 0, -.014, -.024, .10, 0, 0], [.58, -.010, 0, 0, -.04, 0, -.006], [.78, -.006, 0, 0, .01, 0, 0], [1, ...NONE]], tor: [[0, ...hump], [.10, .26, 0, 0, .23, 0, 0], [.42, .07, -.02, 0, .07, -.03, 0], [.62, -.02, 0, 0, -.05, 0, 0], [.80, .02, 0, 0, .02, 0, 0], [1, ...NONE]],
       gaze: [[0, ...floorLook], [.12, 0, .84, 0], [.34, 0, .26, 0], [.44, .03, .06, .03], [.60, -.03, -.08, -.02], [.72, .02, .06, 0], [.88, 0, 0, 0], [1, 0, 0, 0]], face: [[0, ...spent], [.40, -.0010, 0, .010], [.68, .0006, .04, .040], [.88, 0, 0, 0], [1, 0, 0, 0]], blink: [.07, ...shut(1.55, 2.45, 4.4), .82], shrug: (ph) => .040 * bell(ph - .20, .09) - .015 * bell(ph - .72, .07) + .020 * tug(ph, .50, .06),
-    }, 19), { starts: 'winded' });
+    }, wipeFaceT), 25), { starts: 'winded' });
     return out;
   },
 };

@@ -343,7 +343,7 @@ function scythe(b, S, lod) {
     if (lod) return;
     b.paint(iron, { gloss: .15 }).box({ w: .050, h: .030, d: .056, y: .905, z: bowAt(.92), ch: .008 }).box({ w: .046, h: .026, d: .052, y: .712, z: bowAt(.725), ch: .007 });
     b.lathe([[.012, -1.166], [.0200, -1.158], [.0205, -1.075], [.0165, -1.068]], 9, { z: bowAt(-1.12) });
-    for (const y of [.150, -.440]) { // the two handles
+    for (const y of [.150]) { // one handle; the hand slides along everything below it
       const z = bowAt(y); b.paint(iron, { gloss: .1 }).box({ w: .044, h: .034, d: .046, y: y - .017, z, ch: .007 });
       b.paint(S.wood, { k: 1.12 }).tube([[0, y, z - .015], [0, y + .008, z - .060], [0, y + .020, z - .100], [0, y + .028, z - .125], [0, y + .030, z - .132]], taper([.0100, .0110, .0145, .0135, .0050]), 8);
     }
@@ -405,14 +405,19 @@ const basis = (x, y, z) => new THREE.Quaternion().setFromRotationMatrix(new THRE
 const across = (v, axis) => v.clone().addScaledVector(axis, -v.dot(axis));
 const DOWN = new THREE.Vector3(0, -1, 0), BACK = new THREE.Vector3(0, 0, -1);
 
-/** Shoulder and elbow bring the wrist to W, elbow toward `pole`. The sleeve always hangs to the ground, and trails the movement v. hand: fixed orientation, or a function of the forearm's. */
-function reachArm(r, p, W, pole, hand, v, push = 0) {
+/** How shoulder and elbow have to turn to bring the wrist to W, elbow toward `pole`: upper arm, forearm, and the way the forearm points. */
+function armTo(r, p, W, pole) {
   const s = p === 'l' ? 1 : -1, m = (a) => V3([a[0] * s, a[1], a[2]]), S = r.world(p + 'UpperArm').p, qc = r.world('chest').q;
   const u0 = m(sub(D.elbow, D.shoulder)), f0 = m(sub(D.wrist, D.elbow)), A = u0.length(), B = f0.length(); u0.normalize(); f0.normalize();
   const n = W.clone().sub(S), d = clamp(n.length(), A - B + .04, (A + B) * .998); n.normalize();
   const k = (A * A - B * B + d * d) / (2 * d), side = across(V3(pole), n).normalize(), u = n.clone().multiplyScalar(k).addScaledVector(side, Math.sqrt(Math.max(0, A * A - k * k))), f = n.clone().multiplyScalar(d).sub(u).normalize(); u.normalize();
   const qU = qc.clone().multiply(new THREE.Quaternion().setFromUnitVectors(u0, u.clone().applyQuaternion(qc.clone().invert())));
   const qF = qU.clone().multiply(new THREE.Quaternion().setFromUnitVectors(f0, f.clone().applyQuaternion(qU.clone().invert())));
+  return { qU, qF, f };
+}
+/** Puts that on the skeleton. The sleeve always hangs to the ground, and trails the movement v. hand: fixed orientation, or a function of the forearm's. */
+function reachArm(r, p, W, pole, hand, v, push = 0) {
+  const { qU, qF, f } = armTo(r, p, W, pole);
   const under = across(BACK.clone().applyQuaternion(qF), f).normalize(), g = across(DOWN, f), flat = g.length();
   const twist = flat < .01 ? 0 : Math.atan2(under.clone().cross(g).dot(f), under.dot(g)) * ss(.22, .70, flat);
   const about = (axis, a) => new THREE.Quaternion().setFromAxisAngle(axis, a);
@@ -470,11 +475,14 @@ const N = {
   L: [.322, .962, .058], Lp: [.6, -.3, -.7], Lh: [-.05, 0, 0], palm: [-1, 0, 0, 0], cu: [.22, .30, .34, .42, .15],
   ...staff(-.452, .300, -.405, .272), V: [-.72, 0, -.69], Rp: [-.7, -.5, -.5], sl: [0, 0], jn: [0, -.28],
   mk: [0, 0, 0], jaw: [0], sv: [0], heel: [0, 0], sway: [0, 0],
+  tm: [0], rap: [0, 0], // 0..1: the left fingertips rest on the mask, wherever it is. 0..1: the right fist is over the watch, and how high above the glass
 };
 const KEYS = Object.keys(N), flat = (p) => KEYS.flatMap((k) => p[k]);
 const unflat = (a) => { const p = {}; let i = 0; for (const k of KEYS) { p[k] = a.slice(i, i + N[k].length); i += N[k].length; } return p; };
 const copy = (o = {}) => { const p = {}; for (const k of KEYS) p[k] = (o[k] || N[k]).slice(); return p; };
 const LEGS = (THIGH + SHIN) * .985;
+const CHEEK = (() => { const c = skull(.75, .055); return [c[0] * D.headS, D.chinY + c[1] * D.headS, D.headZ + c[2] * D.headS]; })(), CHEEKN = V3(unit([.62, -.08, .78])); // where the fingers take hold of the mask
+const GLASS = new THREE.Vector3(.0383, .043, -.005); // the watch, from the left wrist
 
 /** Puts pose p on the skeleton; q is the pose a moment (.12 s) earlier, which is what the loose cloth is still doing. */
 function perform(P, p, q, feet) {
@@ -488,8 +496,26 @@ function perform(P, p, q, feet) {
   r.rot('hood', -cap(hd[0] * .10, .22), -cap(hd[1] * .12, .30), -cap(hd[2] * .10, .20));
   r.move('mask', 0, p.mk[0], 0); r.rot('mask', p.mk[1], 0, p.mk[2]); r.rot('jaw', p.jaw[0], 0, 0);
 
+  // The left hand by itself: where the wrist goes, and how the hand turns with the forearm.
+  const C = r.world('chest'), T = V3(p.L).sub(V3(BONES[IX.chest].pos)).applyQuaternion(C.q).add(C.p);
+  const free = (qF, f) => {
+    let h = qF.clone(); const w = clamp(p.palm[3]);
+    if (w > .001) { const x = across(V3(p.palm), f); if (x.length() > .02) { x.normalize().negate(); const y = f.clone().negate(); h.slerp(basis(x, y, x.clone().cross(y)), w); } }
+    return h.multiply(euler(...p.Lh));
+  };
+  const G = V3(p.G), touch = clamp(p.tm[0]), rap = clamp(p.rap[0]);
+  if (touch > .001) { // move the wrist until the fingertips are on the cheek of the mask
+    const m = r.world('mask'), goal = V3(CHEEK).sub(V3(BONES[IX.mask].pos)).applyQuaternion(m.q).add(m.p).add(CHEEKN.clone().multiplyScalar(.008).applyQuaternion(m.q));
+    const a = (p.cu[0] + p.cu[2]) / 2, b = a + (p.cu[1] + p.cu[3]) / 2, tip = new THREE.Vector3(-.008 - .043 * (Math.sin(a) + Math.sin(b)), KNUCKLE - .043 * (Math.cos(a) + Math.cos(b)), .012), X = T.clone();
+    for (let i = 0; i < 6; i++) { const { qF, f } = armTo(r, 'l', X, p.Lp); X.add(goal.clone().sub(tip.clone().applyQuaternion(free(qF, f)).add(X))); }
+    T.lerp(X, touch);
+  }
+  if (rap > .001) { // the heel of the right fist above the watch, the snath passing in front of the wrist
+    const { qF, f } = armTo(r, 'l', T, p.Lp), g = GLASS.clone().applyQuaternion(free(qF, f)).add(T); g.y += .042 + p.rap[1]; g.z += .072; G.lerp(g, rap);
+  }
+
   // Scythe and right hand.
-  const G = V3(p.G), U = V3(p.U).normalize(), V = across(V3(p.V), U).normalize(), Vr = V.clone().applyAxisAngle(U, p.sl[1]), qs = basis(U.clone().cross(Vr), U, Vr);
+  const U = V3(p.U).normalize(), V = across(V3(p.V), U).normalize(), Vr = V.clone().applyAxisAngle(U, p.sl[1]), qs = basis(U.clone().cross(Vr), U, Vr);
   const Sr = r.world('rUpperArm').p, away = across(G.clone().sub(Sr).add(new THREE.Vector3(.08, .28, .04)), U); if (away.length() < .02) away.copy(across(new THREE.Vector3(0, -.3, 1), U)); away.normalize();
   const hy = away.clone().negate(), qh = basis(hy.clone().cross(U), hy, U), W = G.clone().sub(V3(GRIP).applyQuaternion(qh)), gv = v('G');
   reachArm(r, 'r', W, p.Rp, qh, gv);
@@ -497,7 +523,7 @@ function perform(P, p, q, feet) {
   const slip = U.clone().multiplyScalar(-p.sl[0]).addScaledVector(Vr, -bowAt(p.sl[0])).applyQuaternion(qh.clone().invert()); r.move('scythe', slip.x, slip.y, slip.z);
 
   // Left arm: free, or joining the right on the snath.
-  const C = r.world('chest'), T = V3(p.L).sub(V3(BONES[IX.chest].pos)).applyQuaternion(C.q).add(C.p), join = clamp(p.jn[0]);
+  const join = clamp(p.jn[0]);
   let grab = null;
   if (join > .001) {
     const Pj = G.clone().addScaledVector(U, p.jn[1] - p.sl[0]).addScaledVector(Vr, bowAt(p.jn[1]) - bowAt(p.sl[0])), Sl = r.world('lUpperArm').p;
@@ -505,9 +531,7 @@ function perform(P, p, q, feet) {
     T.lerp(Pj.sub(new THREE.Vector3(-.030, -.084, 0).applyQuaternion(grab)), join);
   }
   reachArm(r, 'l', T, p.Lp, (qF, f) => {
-    let h = qF.clone(); const w = clamp(p.palm[3]);
-    if (w > .001) { const x = across(V3(p.palm), f); if (x.length() > .02) { x.normalize().negate(); const y = f.clone().negate(); h.slerp(basis(x, y, x.clone().cross(y)), w); } }
-    h.multiply(euler(...p.Lh)); if (grab) h.slerp(grab, join); return h;
+    const h = free(qF, f); if (grab) h.slerp(grab, join); return h;
   }, v('L').applyQuaternion(C.q), p.sv[0]);
   const cu = p.cu.map((c, i) => (i < 4 ? lerp(c, [1.25, 1.35, 1.25, 1.35][i], join) : lerp(c, .9, join)));
   r.rot('lIndex', 0, 0, -cu[0]); r.rot('lIndexTip', 0, 0, -cu[1]); r.rot('lFingers', 0, 0, -cu[2]); r.rot('lFingersTip', 0, 0, -cu[3]); r.rot('lThumb', Math.min(cu[4], 0), 0, -.8 * Math.max(cu[4], 0));
@@ -606,13 +630,13 @@ const beckon = keyed([[0, CALL], [.5, { ...CALL, head: [.13, .06, .14] }], [1, C
 // A mower's swing: wind up to the right, one low arc across the pavement in front, and through to the left.
 const both = { jn: [1, -1.04], Rp: [-.8, -.4, -.4], Lp: [.8, -.3, -.3] };
 const sweep = keyed([[0, {}],
-  [.13, { ...both, jn: [.5, -.70], G: [-.380, 1.270, .380], U: [-.62, .70, .36], V: [-.10, -.75, .60], sl: [-.38, 0], hip: [-.010, .030, 0], chest: [.05, -.16, 0], spine: [.05, -.08, 0] }],
+  [.13, { ...both, jn: [.5, -.70], G: [-.380, 1.270, .380], U: [-.62, .70, -.10], V: [-.10, -.75, .60], sl: [-.38, 0], hip: [-.010, .030, 0], chest: [.05, -.16, 0], spine: [.05, -.08, 0] }],
   [.30, { ...both, G: [-.330, 1.110, .390], U: [-.86, -.42, .30], V: [.30, 0, .95], sl: [-.76, 0], hip: [-.045, .070, -.01], root: [.04, -.16, 0], spine: [.10, -.24, 0], chest: [.10, -.30, 0], neck: [.02, .10, 0], head: [.06, .18, 0] }],
   [.38, { ...both, G: [-.345, 1.115, .375], U: [-.90, -.40, .20], V: [.20, 0, .97], sl: [-.76, 0], hip: [-.055, .080, -.015], root: [.04, -.19, 0], spine: [.10, -.27, 0], chest: [.10, -.33, 0], neck: [.02, .14, 0], head: [.06, .24, 0] }],
   [.50, { ...both, G: [-.070, 1.130, .620], U: [0, -.55, .83], V: [1, 0, 0], sl: [-.76, 0], hip: [.010, .095, .02], root: [.07, .02, 0], spine: [.13, .02, 0], chest: [.12, .04, 0], neck: [0, 0, 0], head: [.04, -.02, 0], sway: [0, -.08] }],
   [.62, { ...both, G: [.095, 1.140, .510], U: [.82, -.38, .43], V: [.46, 0, -.88], sl: [-.76, 0], hip: [.055, .070, .01], root: [.05, .18, 0], spine: [.10, .24, 0], chest: [.10, .32, 0], neck: [0, -.06, 0], head: [.05, -.10, 0], sway: [0, -.05] }],
   [.70, { ...both, G: [.085, 1.150, .465], U: [.88, -.32, .34], V: [.36, 0, -.93], sl: [-.76, 0], hip: [.060, .062, .01], root: [.05, .20, 0], spine: [.10, .25, 0], chest: [.09, .34, 0], neck: [0, -.10, 0], head: [.05, -.16, 0] }],
-  [.83, { ...both, jn: [.5, -.70], G: [-.180, 1.220, .490], U: [.12, .48, .87], V: [-.35, -.85, .25], sl: [-.40, 0], hip: [.020, .035, .01], chest: [.07, .06, 0] }],
+  [.83, { ...both, jn: [.5, -.70], G: [-.280, 1.220, .470], U: [.20, .60, .77], V: [-.35, -.85, .25], sl: [-.40, 0], hip: [.020, .035, .01], chest: [.07, .06, 0] }],
   [.93, { G: [-.390, 1.200, .310], U: [-.02, .99, .08], V: [-.68, -.15, -.60], hip: [.012, .010, 0] }], [1, {}]]);
 
 // Lifted clear of his own hood, two whirls round its axis, and down with a thump.
@@ -631,17 +655,18 @@ const loom = keyed([[0, LOOM], [.30, { ...LOOM, head: [-.10, .10, .20], spine: [
 const BOW = { ...BELLY, hip: [.010, .030, -.120], root: [.42, 0, 0], spine: [.36, 0, 0], chest: [.26, 0, 0], neck: [.10, 0, 0], head: [.22, 0, 0] };
 const bow = keyed([[0, {}], [.12, { L: [.440, 1.180, .230], palm: [0, 1, .4, .8], chest: [-.02, .02, 0], head: [-.05, 0, 0], Lp: [.7, -.6, -.4] }], [.40, BOW], [.62, { ...BOW, head: [.26, 0, .02] }], [.86, { chest: [.02, .02, 0], head: [-.02, 0, 0], L: [.330, 1.000, .120], hip: [.012, .010, 0] }], [1, {}]], breath(1, .5));
 
+const OVER = { ...WATCH, ...LOOKDOWN, G: [.128, 1.500, .410], U: [0, 1, .03], V: [-1, 0, -.15], Rp: [-.9, -.3, .1] };
 const checkWatch = keyed([[0, {}], [.07, { L: [.345, .930, .040], chest: [.07, .04, 0] }], [.17, { ...WATCH, L: [.100, 1.440, .345], sv: [.02], ...LOOKDOWN }], [.22, { ...WATCH, L: [.085, 1.365, .340], sv: [.10], ...LOOKDOWN }], [.27, { ...WATCH, ...LOOKDOWN }], [.52, { ...WATCH, ...LOOKDOWN }],
   // The right fist comes over, staff and all, and raps the glass.
-  [.63, { ...WATCH, ...LOOKDOWN, G: [.110, 1.525, .395], U: [0, 1, .06], V: [-1, 0, -.15], Rp: [-.9, -.3, .1] }], [.665, { ...WATCH, ...LOOKDOWN, G: [.110, 1.472, .395], U: [0, 1, .06], V: [-1, 0, -.15], Rp: [-.9, -.3, .1] }], [.70, { ...WATCH, ...LOOKDOWN, G: [.110, 1.525, .395], U: [0, 1, .06], V: [-1, 0, -.15], Rp: [-.9, -.3, .1] }], [.735, { ...WATCH, ...LOOKDOWN, G: [.110, 1.472, .395], U: [0, 1, .06], V: [-1, 0, -.15], Rp: [-.9, -.3, .1] }],
+  [.585, { ...OVER, G: [-.160, 1.500, .470] }], [.63, { ...OVER, rap: [1, .050] }], [.665, { ...OVER, rap: [1, 0] }], [.70, { ...OVER, rap: [1, .050] }], [.735, { ...OVER, rap: [1, 0] }], [.775, { ...OVER, G: [-.100, 1.500, .470], rap: [0, .050] }],
   [.82, { ...WATCH, ...LOOKDOWN, G: [-.300, 1.330, .400], U: [.02, 1, .03], V: [-.95, 0, -.3] }], [.89, { L: [.290, 1.120, .200], sv: [.03], chest: [.09, 0, 0], head: [.14, 0, 0] }], [1, {}]], (p, ph) => { const k = during(ph, .29, .51, .06); p.head[1] += .22 * k * Math.sin((ph - .30) * 13 * TAU); breathe(p, ph * 2 * TAU, .6); });
 
-const FIX = { ...AT_MASK, neck: [.08, .05, 0], head: [.10, .05, .06], chest: [.05, .04, 0] };
-const adjustMask = keyed([[0, {}], [.10, { mk: [-.004, .03, .05], head: [.12, .10, .05], L: [.330, 1.000, .110] }], [.26, { ...FIX, mk: [-.004, .03, .05] }], [.36, { ...FIX, mk: [.004, 0, .10], L: [.172, 1.612, .218] }], [.46, { ...FIX, mk: [-.006, .02, -.09], L: [.156, 1.588, .218], head: [.10, .05, -.06] }], [.56, { ...FIX, mk: [.007, -.02, .05], L: [.168, 1.614, .216] }], [.64, { ...FIX, mk: [0, 0, 0] }], [.72, { ...FIX, L: [.200, 1.590, .245], cu: [.15, .2, .2, .3, .1] }], [.86, { L: [.330, 1.080, .190], head: [0, .10, -.04] }], [1, {}]], breath(2, .7));
+const FIX = { ...AT_MASK, tm: [1], neck: [.08, .05, 0], head: [.10, .05, .06], chest: [.05, .04, 0] };
+const adjustMask = keyed([[0, {}], [.10, { mk: [-.004, .03, .05], head: [.12, .10, .05], L: [.330, 1.000, .110] }], [.26, { ...FIX, mk: [-.004, .03, .05] }], [.36, { ...FIX, mk: [.004, 0, .10], L: [.172, 1.612, .218] }], [.46, { ...FIX, mk: [-.006, .02, -.09], L: [.156, 1.588, .218], head: [.10, .05, -.06] }], [.56, { ...FIX, mk: [.007, -.02, .05], L: [.168, 1.614, .216] }], [.64, { ...FIX, mk: [0, 0, 0] }], [.72, { ...FIX, tm: [0], L: [.200, 1.590, .275], cu: [.15, .2, .2, .3, .1] }], [.86, { L: [.330, 1.080, .190], head: [0, .10, -.04] }], [1, {}]], breath(2, .7));
 
-// Up over the shoulder, foot of the snath down behind, and up and down between the shoulder blades.
-const ITCH = { G: [-.375, 1.640, .050], U: [-.34, .75, .52], V: [-1, 0, .1], sl: [.10, 0], Rp: [-.9, .1, .1], hip: [-.010, .040, .02], spine: [.10, -.05, .05], chest: [.10, -.08, .05], neck: [.04, -.06, 0], head: [-.12, -.16, .14], L: [.370, 1.000, .090], cu: [.5, .6, .6, .7, .2] };
-const scratch = keyed([[0, {}], [.10, { sway: [0, .03], chest: [.02, .10, .06], spine: [.05, .04, .04], head: [.05, -.10, .10] }], [.24, { G: [-.450, 1.460, .300], U: [-.20, .95, .25], V: [-1, 0, -.2] }], [.36, ITCH], [.74, ITCH], [.86, { G: [-.450, 1.420, .300], U: [-.18, .96, .20], V: [-1, 0, -.3], chest: [-.02, 0, 0], head: [-.06, 0, 0] }], [1, {}]], (p, ph) => {
+// Up outside the shoulder, the foot of the snath swung in behind him, and up and down between the shoulder blades.
+const ITCH = { G: [-.360, 1.720, -.100], U: [-.33, .39, .06], V: [-1, 0, .1], sl: [.10, 0], Rp: [-.9, .1, .1], hip: [-.010, .040, .02], spine: [.10, -.05, .05], chest: [.10, -.08, .05], neck: [.04, -.06, 0], head: [-.12, -.16, .14], L: [.370, 1.000, .090], cu: [.5, .6, .6, .7, .2] };
+const scratch = keyed([[0, {}], [.10, { sway: [0, .03], chest: [.02, .10, .06], spine: [.05, .04, .04], head: [.05, -.10, .10] }], [.18, { G: [-.500, 1.620, .240], U: [-.05, 1, .05], V: [-1, 0, -.2] }], [.26, { ...ITCH, G: [-.500, 1.720, .020], U: [.25, .90, .35] }], [.36, ITCH], [.74, ITCH], [.82, { ...ITCH, G: [-.500, 1.720, .020], U: [.25, .90, .35] }], [.90, { G: [-.460, 1.500, .260], U: [-.02, 1, 0], V: [-1, 0, -.3], chest: [-.02, 0, 0], head: [-.06, 0, 0] }], [1, {}]], (p, ph) => {
   const k = during(ph, .36, .76, .05), s = Math.sin((ph - .36) * 12.5 * TAU); p.sl[0] += .065 * s * k; p.G[1] += .020 * s * k; p.chest[2] += .035 * s * k; p.head[2] += .030 * Math.sin((ph - .36) * 12.5 * TAU - .9) * k; p.hip[0] += .010 * s * k;
 });
 
@@ -670,15 +695,26 @@ const shiver = keyed([[0, COLD], [1, COLD]], (p, ph) => { const r = Math.sin(ph 
 
 const AHH = { chest: [-.12, .02, 0], neck: [-.12, 0, 0], head: [-.24, 0, .03], spine: [-.03, 0, 0], jaw: [.12], cm: [.014], hip: [.012, .004, -.015] };
 const CHOO = { hip: [.010, .070, -.050], root: [.12, 0, 0], spine: [.30, 0, 0], chest: [.28, 0, 0], neck: [.16, 0, 0], head: [.26, 0, 0], jaw: [.20], mk: [-.022, .10, .20], L: [.390, 1.040, -.030], cm: [-.008] };
-const RESET = { ...AT_MASK, neck: [.10, .02, 0], head: [.14, .04, 0], chest: [.07, .02, 0] };
+const RESET = { ...AT_MASK, tm: [1], neck: [.10, .02, 0], head: [.14, .04, 0], chest: [.07, .02, 0] };
 const sneeze = keyed([[0, {}], [.10, { ...AHH, head: [-.12, 0, .03], chest: [-.05, .02, 0], neck: [-.05, 0, 0] }], [.16, { ...AHH, head: [-.06, 0, .03], chest: [-.02, .02, 0], neck: [-.02, 0, 0] }], [.27, AHH], [.32, AHH], [.365, CHOO], [.41, { ...CHOO, spine: [.24, 0, 0], head: [.16, 0, 0], jaw: [.05] }], [.50, { mk: [-.022, .10, .20], head: [.05, 0, 0], chest: [.05, .02, 0] }], [.57, { mk: [-.022, .10, .20], head: [.05, .10, .08], chest: [.05, .02, 0], L: [.325, 1.000, .110] }], [.68, { ...RESET, mk: [-.022, .10, .20] }], [.76, { ...RESET, mk: [.006, -.02, -.05], L: [.172, 1.625, .216] }], [.81, { ...RESET, mk: [0, 0, 0] }], [.91, { L: [.330, 1.060, .180], head: [.04, 0, 0] }], [1, {}]]);
 
 const freeze = keyed([[0, {}], [1, {}]], breath(2, .22));
 
-const BOO = { L: [.440, 1.690, .235], Lp: [.7, -.8, -.1], palm: [0, -.1, 1, 1], cu: [.50, .75, .45, .75, .30], Lh: [-.25, 0, 0], G: [-.460, 1.650, .310], U: [-.18, .96, .22], Rp: [-.8, -.6, -.1], hip: [.010, .020, .055], root: [.10, 0, 0], spine: [.10, 0, 0], chest: [.02, 0, 0], neck: [-.02, 0, 0], head: [-.04, 0, 0], jaw: [.24], heel: [0, .22], cm: [.016] };
+const BOO = { L: [.440, 1.690, .235], Lp: [.7, -.8, -.1], palm: [0, -.1, 1, 1], cu: [.50, .75, .45, .75, .30], Lh: [-.25, 0, 0], G: [-.460, 1.650, .310], U: [-.06, .98, .16], Rp: [-.8, -.6, -.1], hip: [.010, .020, .055], root: [.10, 0, 0], spine: [.10, 0, 0], chest: [.02, 0, 0], neck: [-.02, 0, 0], head: [-.04, 0, 0], jaw: [.24], heel: [0, .22], cm: [.016] };
 const startle = keyed([[0, {}], [.11, { hip: [.012, .095, -.040], spine: [.20, 0, 0], chest: [.18, 0, 0], head: [.18, 0, 0], L: [.300, 1.020, .130], cu: [.7, .8, .8, .9, .4] }], [.19, { ...BOO, L: [.455, 1.720, .225], hip: [.010, .006, .065] }], [.25, BOO], [.46, { ...BOO, head: [-.02, .06, .08] }], [.58, { ...MIRTH, head: [-.08, .02, .04], jaw: [.08] }], [.84, { ...MIRTH, head: [.02, -.06, -.04], jaw: [.08] }], [1, {}]], (p, ph) => {
   const h = during(ph, .22, .48, .04); p.L[1] += .010 * tremble(ph, 14) * h; p.G[1] += .008 * tremble(ph, 13) * h; chuckle(p, (ph - .56) * 13 * TAU, during(ph, .56, .90, .07));
 });
+
+// The same slow look, to the other side.
+const GAZEL = { neck: [.02, .30, 0], head: [.02, .62, -.02], chest: [.05, .10, -.01], spine: [.05, .05, -.014] };
+const turnHeadL = keyed([[0, {}], [.08, {}], [.30, GAZEL], [.52, { ...GAZEL, head: [.02, .63, -.02] }], [.63, { ...GAZEL, head: [.06, .62, -.22] }], [.80, { ...GAZEL, head: [.06, .61, -.23] }], [1, {}]], breath(3, .8));
+const nod = keyed([[0, {}], [.16, { head: [.02, 0, .010], neck: [.03, 0, 0] }], [.36, { head: [.21, 0, .012], neck: [.10, 0, 0], chest: [.07, .02, -.010] }], [.54, { head: [.08, 0, .010], neck: [.05, 0, 0] }], [.70, { head: [.16, 0, .010], neck: [.08, 0, 0] }], [1, {}]], breath(1, .6));
+// Both fists stacked on the staff before him, and most of his weight on them.
+const LEAN = { ...staff(-.340, .400, -.250, .420), V: [-.9, 0, -.10], jn: [1, .085], Rp: [-.9, -.5, -.2], Lp: [.8, -.5, -.2], hip: [-.012, .024, .012], root: [.04, .02, .012], spine: [.09, 0, -.010], chest: [.10, -.05, 0], neck: [.05, 0, 0], head: [.05, .02, .03], L: [.120, 1.200, .280] };
+const leanStaff = keyed([[0, LEAN], [.22, { ...LEAN, head: [.04, .30, .02], neck: [.05, .10, 0] }], [.40, { ...LEAN, head: [.04, .32, .03], neck: [.05, .10, 0], hip: [.006, .026, .012] }], [.62, { ...LEAN, head: [.05, -.26, .06], neck: [.05, -.10, 0], hip: [.008, .026, .012] }], [.80, { ...LEAN, head: [.05, -.28, .07], neck: [.05, -.10, 0] }], [1, LEAN]], breath(2, .9));
+// On his feet and fast asleep: the head sinks by small steps, he sags, wakes with a start and pretends nothing happened.
+const NODOFF = { ...LEAN, hip: [-.012, .052, .010], spine: [.13, 0, -.010], chest: [.14, -.04, 0], neck: [.20, 0, 0], head: [.36, .02, .05] };
+const doze = keyed([[0, LEAN], [.18, { ...LEAN, neck: [.10, 0, 0], head: [.16, .02, .04] }], [.26, { ...LEAN, neck: [.10, 0, 0], head: [.14, .02, .04] }], [.44, { ...NODOFF, head: [.28, .02, .05] }], [.60, NODOFF], [.645, { ...LEAN, hip: [-.012, .010, .012], neck: [-.02, 0, 0], head: [-.08, .02, 0], cm: [.012] }], [.72, { ...LEAN, head: [.02, .26, 0] }], [.82, { ...LEAN, head: [.02, -.24, .02] }], [1, LEAN]], breath(3, .8));
 
 const CLIPS = {
   stand: clip(6.4, 48, stand),
@@ -706,6 +742,11 @@ const CLIPS = {
   sneeze: clip(4.4, 64, sneeze, { once: true }),
   freeze: clip(7.0, 24, freeze),
   startle: clip(4.4, 64, startle, { once: true }),
+  // Added later; everything above keeps its place.
+  turnHeadL: clip(8.0, 56, turnHeadL),
+  nod: clip(2.6, 32, nod, { once: true }),
+  leanStaff: clip(8.0, 48, leanStaff),
+  doze: clip(7.5, 64, doze),
 };
 
 export const REAPERS = Object.fromEntries(Object.entries(LOOKS).map(([name, S]) => [name, { bones: BONES, build: buildReaper(S), stride: SLOW.travel, clips: CLIPS, cap: 4 }]));

@@ -1,16 +1,19 @@
-// STREET LIFE. Steam, pigeons, rubbish on the kerb, a news stand, a shoe-shine, bikes, roadworks, stray newspaper.
+// STREET LIFE. Steam, rubbish on the kerb, a news stand, a shoe-shine, bikes, roadworks. Pigeons live in birds.js, loose litter in litter.js.
 // Models are drawn in their own frame: y = 0 is the ground, +z faces the people walking past.
 import * as THREE from 'three';
 import { AVE, BUILDINGS, CURB, LANES, RECRUIT, STREETS, TKTS, crossZ, groundY, isRoad } from '../layout.js';
 import { Builder, FONT, mix, ring, rng } from '../kit.js';
 import { GLSL_COMMON, PAL, U } from '../style.js';
-import { CROSS_HALF, SUBWAYS, footCrossings } from './ground.js';
-import { FURNITURE, RACKS, STACKS } from './props.js';
+import { CROSS_HALF, LIDS, SUBWAYS, footCrossings } from './ground.js';
+import { FURNITURE, PERCHES, RACKS, STACKS, VENTS } from './props.js';
+import { Soft, WIND, WIND_GLSL } from './wind.js';
+import { pigeons } from './birds.js';
+import { litter } from './litter.js';
 
 const PI = Math.PI, H = PI / 2, TAU = PI * 2;
 const ORANGE = mix(PAL.red, PAL.cab, .42), CARD = PAL.camel;
 const css = (h) => '#' + h.toString(16).padStart(6, '0');
-const clamp01 = (v) => Math.max(0, Math.min(1, v)), ss = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); }, lerp = (a, b, t) => a + (b - a) * t;
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const street = (n) => STREETS.find((s) => s.n === n);
 
 // Groups who stand about (paths.js): [x, z, clear radius].
@@ -40,6 +43,10 @@ export function build(ctx) {
     return !taken.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r);
   }
 
+  /** The same question asked of everything solid, walls and parked cars included. */
+  const roomy = (x, z, w, d, ry = 0, pad = .04) => !ctx.collide.clearBox || ctx.collide.clearBox(x, z, w, d, ry, pad);
+  const softs = new Soft(ctx, 'softstreet'), soft = (b, draw, weight) => softs.draw(b.M, draw, weight);
+
   const groups = new Map();
   const area = (x, z) => { const k = `${Math.max(0, Math.min(6, Math.floor((z + 280) / 80)))}${x < -34 ? 'w' : x > 34 ? 'e' : 'c'}`; let b = groups.get(k); if (!b) groups.set(k, b = new Builder()); return b; };
   const stand = (x, z, ry, draw) => { const b = area(x, z); b.push({ x, y: groundY(x, z), z, ry }); draw(b); b.pop(); };
@@ -59,14 +66,16 @@ export function build(ctx) {
     for (let i = 0; i < n; i++) { b.paint(i % 2 ? CARD : PAL.sand, { k: 1.05 - i * .06 }); b.box({ w: w - (i * 7 % 3) * .05, h: h - (i * 5 % 3) * .04, d: .06, x: (i % 2) * .02, z: (i - (n - 1) / 2) * .066, ch: .01 }); }
     b.paint(PAL.cream); b.box({ w: .03, h: h + .02, d: n * .066 + .03, x: -w * .24, y: -.005 }); b.box({ w: .03, h: h + .02, d: n * .066 + .03, x: w * .24, y: -.005 });
   };
-  const HEAP = [[-1.05, .06, 0, .43], [-.36, -.14, 0, .48], [.36, .1, 0, .45], [-.7, .42, 0, .33], [.95, -.1, 0, .38], [-.66, -.04, .5, .4], [.1, -.02, .55, .42], [-.28, 0, .98, .33]];
+  // Four along the kerb, three small ones in the gaps before them, three on top; each just touches its neighbours. Cartons lean on the end sack.
+  const HEAP = [[-1.12, -.2, 0, .36], [-.36, -.2, 0, .38], [.42, -.2, 0, .38], [1.14, -.2, 0, .32], [-.74, .32, 0, .27], [.03, .34, 0, .26], [.80, .32, 0, .25], [.03, -.17, .33, .31], [-.74, -.17, .31, .31], [.78, -.17, .30, .28]];
   function heap(x, z, ry, flip) {
-    if (!free(x, z, 1.4)) return; taken.push({ x, z, r: 1.4 });
-    stand(x, z, ry, (b) => b.at({ sx: flip ? -1 : 1, sy: 1, sz: 1 }, () => {
-      HEAP.forEach(([u, v, y, r], i) => { if (flip && i === 7) return; b.at({ x: u, y, z: v, ry: i * 1.3, rz: ((i * 5) % 7 - 3) * .05, rx: ((i * 3) % 5 - 2) * .05 }, () => bag(b, r, i % 3 ? 1.15 : 1.7)); });
-      b.at({ x: 1.28, z: .3, ry: .18, rx: -.2, y: .02 }, () => cartons(b)); b.at({ x: .55, z: .5, ry: -.12, rx: -.3, y: .01 }, () => cartons(b, .62, .46, 3));
+    const s = flip ? -1 : 1, off = .14 * s, box = (Z) => [x + off * Math.cos(ry), Z - off * Math.sin(ry), 3.34, 1.2, ry], at = [0, .6, -.6, 1.2, -1.2, 1.8, -1.8].find((o) => free(x, z + o, 1.4) && roomy(...box(z + o)));
+    if (at === undefined) return; z += at; taken.push({ x, z, r: 1.6 });
+    stand(x, z, ry, (b) => b.at({ sx: s, sy: 1, sz: 1 }, () => {
+      HEAP.forEach(([u, v, y, r], i) => { if (flip && i === 9) return; b.at({ x: u, y, z: v, ry: i * 1.3, rz: ((i * 5) % 7 - 3) * .05, rx: ((i * 3) % 5 - 2) * .05 }, () => bag(b, r, i % 3 ? 1.15 : 1.7)); });
+      b.at({ x: 1.64, ry: H, rx: -.17, y: .02 }, () => cartons(b)); b.at({ x: 1.29, z: .37, ry: -.06, rx: -.24, y: .02 }, () => cartons(b, .40, .42, 3));
     }));
-    ctx.collide.box(x, z, 2.9, 1.15, ry);
+    ctx.collide.box(...box(z));
   }
   for (const z of [-182, -129.5, 58, 112.6]) heap(KERB.w[0], z, KERB.w[1], z > 0);
   for (const z of [-123.8, 41, 94.6, 120]) heap(KERB.e[0], z, KERB.e[1], z > 60);
@@ -74,8 +83,8 @@ export function build(ctx) {
   for (const [n, sd, x0, k] of [[46, 1, -54, 6], [46, -1, 40, 6], [45, -1, -29, 5], [45, 1, 36, 6], [44, -1, -34, 5], [43, 1, -31, 6], [42, -1, -36, 6], [42, 1, -31, 6]]) {
     const s = street(n), big = n === 42 ? .4 : .27, z = s.z + sd * (s.road + (n === 42 ? .6 : .3)), q = rng(seed++);
     for (let i = 0; i < k; i++) {
-      const x = x0 + i * big * 1.85; if (!free(x, z, big * .9)) continue;
-      const r = big * (.9 + q() * .25); stand(x, z, q() * 6, (b) => bag(b, r, i % 3 ? 1.15 : 1.7)); ctx.collide.circle(x, z, big);
+      const x = x0 + i * big * 1.85, r = big * (.74 + q() * .14); if (!free(x, z, big * .9) || !ctx.collide.clear(x, z, big * .88)) continue; // side by side, not into each other
+      stand(x, z, q() * 6, (b) => bag(b, r, i % 3 ? 1.15 : 1.7)); ctx.collide.circle(x, z, big * .92);
     }
   }
 
@@ -87,7 +96,7 @@ export function build(ctx) {
     b.paint(PAL.umber, { k: .7 }); b.quad([-.28, y + .2, -.2], [.28, y + .2, -.2], [.28, y + .2, .2], [-.28, y + .2, .2], [0, 1, 0]);
     if (fruit) for (let i = 0; i < 6; i++) { b.paint(fruit, { k: .9 + (i % 3) * .12 }); b.ball({ r: .098, x: -.18 + (i % 3) * .18, y: y + .28 + (i % 2) * .03, z: i < 3 ? -.09 : .1, seg: 7, rows: 4 }); }
   };
-  const crates = (id, u, n, fruit) => { const [x, z, ry] = atWall(id, 1, u, .66); if (!free(x, z, .36)) return; taken.push({ x, z, r: .36 }); stand(x, z, ry, (b) => { for (let i = 0; i < n; i++) b.at({ ry: [.06, -.09, .04, -.05][i % 4], x: [0, .02, -.02][i % 3] }, () => crate(b, i * .335, i === n - 1 ? fruit : null)); }); ctx.collide.box(x, z, .66, .5, ry); };
+  const crates = (id, u, n, fruit) => { const [x, z, ry] = atWall(id, 1, u, .66); if (!free(x, z, .36) || !roomy(x, z, .66, .5, ry, .02)) return; taken.push({ x, z, r: .36 }); stand(x, z, ry, (b) => { for (let i = 0; i < n; i++) b.at({ ry: [.06, -.09, .04, -.05][i % 4], x: [0, .02, -.02][i % 3] }, () => crate(b, i * .335, i === n - 1 ? fruit : null)); }); ctx.collide.box(x, z, .66, .5, ry); };
   crates('w46a', 11.6, 3, PAL.red); crates('w46a', 12.4, 2, mix(PAL.red, PAL.cab, .5)); crates('w46a', 13.2, 4, null); crates('w46c', 3.6, 2, PAL.cab); crates('w46c', 4.4, 3, PAL.copper); crates('w46c', 7.4, 4, PAL.red);
 
   const hatch = (b, open) => {
@@ -104,7 +113,7 @@ export function build(ctx) {
     b.paint(PAL.cab); b.tube([[-.84, .74, .46], [0, .7, .46], [.84, .74, .46]], .02, 5);
   };
   for (const [id, u, open] of [['w46a', 17.4, true], ['astor', 21, false], ['paramount', 47, false], ['marriott', 21, false], ['w46b', 3.2, false]]) {
-    const [x, z, ry] = atWall(id, 1, u, .8); stand(x, z, ry, (b) => hatch(b, open)); if (open) { ctx.collide.box(x, z, 1.8, 1.1, ry); taken.push({ x, z, r: .9 }); }
+    const [x, z, ry] = atWall(id, 1, u, .8); if (!roomy(x, z, open ? 1.8 : 1.7, 1.16, ry, 0)) continue; stand(x, z, ry, (b) => hatch(b, open)); if (open) { ctx.collide.box(x, z, 1.8, 1.1, ry); taken.push({ x, z, r: .9 }); }
   }
 
   /** Two-mouthed fire department connection. */
@@ -112,7 +121,7 @@ export function build(ctx) {
     b.paint(PAL.cab); b.lathe([[.17, 0], [.17, .05], [.09, .08], [.085, .5], [.13, .54], [.13, .6]], 10); b.ball({ r: .15, y: .68, seg: 10, rows: 6 });
     for (const s of [-1, 1]) b.at({ y: .69, ry: s * .62, rx: H - .12 }, () => { b.paint(PAL.cab, { k: .9 }); b.lathe([[.085, .05], [.085, .22], [.115, .24], [.115, .3]], 10); b.paint(PAL.red); b.lathe([[.1, .295], [.1, .34], [.04, .37], [.035, .41]], 10); });
   };
-  for (const [id, u] of [['astor', 12.4], ['paramount', 22.2], ['ts3', 25], ['marriott', 38.3]]) { const [x, z, ry] = atWall(id, 1, u, .5); if (!free(x, z, .22)) continue; stand(x, z, ry, standpipe); ctx.collide.circle(x, z, .24); taken.push({ x, z, r: .4 }); }
+  for (const [id, u] of [['astor', 12.4], ['paramount', 22.2], ['ts3', 25], ['marriott', 38.3]]) { const [x, z, ry] = atWall(id, 1, u, .5); if (!free(x, z, .22) || !ctx.collide.clear(x, z, .24)) continue; stand(x, z, ry, standpipe); ctx.collide.circle(x, z, .24); taken.push({ x, z, r: .4 }); }
 
   // ---------------------------------------------------------------- delivery bicycles on the racks
   const bike = (b, hex, box) => {
@@ -142,8 +151,11 @@ export function build(ctx) {
     const w = (x1 - x0) / n, out = [0, z1 - z0, y0 - y1];
     for (let i = 0; i < n; i++) {
       const a = x0 + i * w, c = a + w; b.paint(i % 2 ? B : A); b.quad([a, y0, z0], [c, y0, z0], [c, y1, z1], [a, y1, z1], out);
-      b.face([[a, y1, z1], [c, y1, z1], [c, y1 - drop * .7, z1], [(a + c) / 2, y1 - drop, z1], [a, y1 - drop * .7, z1]], [0, 0, 1]); // scalloped edge
-      b.paint(PAL.umber); b.quad([a, y0 - .02, z0], [c, y0 - .02, z0], [c, y1 - .02, z1 - .015], [a, y1 - .02, z1 - .015], [0, -1, -.3]); b.face([[a, y1, z1 - .015], [c, y1, z1 - .015], [c, y1 - drop * .7, z1 - .015], [(a + c) / 2, y1 - drop, z1 - .015], [a, y1 - drop * .7, z1 - .015]], [0, 0, -1]);
+      soft(b, (q) => { // scalloped edge, which flaps
+        q.paint(i % 2 ? B : A); q.face([[a, y1, z1], [c, y1, z1], [c, y1 - drop * .7, z1], [(a + c) / 2, y1 - drop, z1], [a, y1 - drop * .7, z1]], [0, 0, 1]);
+        q.paint(PAL.umber); q.face([[a, y1, z1 - .015], [c, y1, z1 - .015], [c, y1 - drop * .7, z1 - .015], [(a + c) / 2, y1 - drop, z1 - .015], [a, y1 - drop * .7, z1 - .015]], [0, 0, -1]);
+      }, (x, y) => [0, Math.max(0, y1 - y) * .15, x * 3]);
+      b.paint(PAL.umber); b.quad([a, y0 - .02, z0], [c, y0 - .02, z0], [c, y1 - .02, z1 - .015], [a, y1 - .02, z1 - .015], [0, -1, -.3]);
     }
   };
   const COVERS = [PAL.red, PAL.cream, PAL.denim, PAL.cab, PAL.bottle, PAL.bone, PAL.oxblood, PAL.copper, PAL.ochre, PAL.navy, PAL.white];
@@ -169,7 +181,7 @@ export function build(ctx) {
     awning(b, -1.6, 1.6, 11, 2.46, .8, 2.2, 1.34, .24, PAL.red, PAL.cream);
     for (const x of [-.9, 0, .9]) { b.paint(PAL.soot); b.box({ w: .02, h: .16, d: .02, x, y: 2.2, z: .72 }); b.paint(PAL.lamp, { glow: 1.6 }); b.ball({ r: .075, x, y: 2.14, z: .72, seg: 8, rows: 5 }); }
   };
-  { const x = 6.8, z = -65.2; if (free(x, z, 1.55)) { stand(x, z, H, kiosk); ctx.collide.box(x + .12, z, 3.15, 1.8, H); taken.push({ x, z, r: 1.7 }); } }
+  { const x = 6.8, z = -65.2; if (free(x, z, 1.55) && roomy(x + .12, z, 3.15, 1.8, H)) { stand(x, z, H, kiosk); PERCHES.push([[x - .2, CURB + 2.74, z + .8, .4], [x - .35, CURB + 2.74, z - .1, -2.6], [x - .15, CURB + 2.74, z - .9, 1.4]]); ctx.collide.box(x + .12, z, 3.15, 1.8, H); taken.push({ x, z, r: 1.7 }); } }
 
   // ---------------------------------------------------------------- shoe-shine stand: two thrones on a step under a striped top
   const shine = (b) => {
@@ -184,7 +196,7 @@ export function build(ctx) {
     b.paint(PAL.ochre, { gloss: .3 }); for (const x of [-.98, .98]) for (const z of [-.5, .42]) b.cyl({ r: .025, h: z < 0 ? 2.62 : 2.36, x, y: .08, z, seg: 6 });
     awning(b, -1.12, 1.12, 9, 2.72, -.56, 2.42, .56, .22, PAL.bottle, PAL.cream); b.paint(PAL.umber); for (const x of [-1.12, 1.12]) b.face([[x, 2.70, -.56], [x, 2.42, -.56], [x, 2.40, .54]], [Math.sign(x), 0, 0]);
   };
-  { const x = -7.55, z = -53.6; if (free(x, z, 1.15)) { stand(x, z, -H, shine); ctx.collide.box(x, z, 2.15, 1.15, -H); taken.push({ x, z, r: 1.2 }); } }
+  { const x = -7.55, z = -53.6; if (free(x, z, 1.15) && roomy(x, z, 2.15, 1.15, -H)) { stand(x, z, -H, shine); ctx.collide.box(x, z, 2.15, 1.15, -H); taken.push({ x, z, r: 1.2 }); } }
 
   // ---------------------------------------------------------------- roadworks round the smoking manhole on 46th Street
   const stripes = (b, w, y, h) => { // one board, slanting orange on white, both sides
@@ -209,6 +221,11 @@ export function build(ctx) {
     at(X0, -82.6, -H, barrier); at(X0 + .1, -79.6, -H - .08, barrier); at(X1, -81, H + .05, barrier);
     for (const [x, z] of [[X0, Z1], [30.8, Z1 + .1], [33.3, Z1 - .05], [X1, Z1], [X1, -83.6]]) at(x, z, x, barrel);
     for (const [x, z] of [[29.6, Z1 + .2], [32, Z1], [34.5, Z1 + .15], [X1 + .1, -79.1], [30.1, -80.4], [33.9, -80.3]]) at(x, z, x * 2, cone);
+    // Barrier tape between the barrels along the south side; it bellies and shivers.
+    { const P = [X0, 30.8, 33.3, X1], dz = [0, .1, -.05, 0], N = 10, b = area(32, -80); b.push({ x: 0 }); for (let k = 0; k < 3; k++) soft(b, (q) => {
+      const p = (i) => { const f = i / N; return [P[k] + (P[k + 1] - P[k]) * f, 1.055 - .11 * 4 * f * (1 - f), Z1 + dz[k] + (dz[k + 1] - dz[k]) * f]; };
+      for (let i = 0; i < N; i++) for (const s of [1, -1]) { const A = p(i), B = p(i + 1); q.paint(i % 2 ? PAL.white : ORANGE, { k: s > 0 ? 1 : .8 }); q.quad([A[0], A[1] - .035, A[2] + s * .002], [B[0], B[1] - .035, B[2] + s * .002], [B[0], B[1] + .035, B[2] + s * .002], [A[0], A[1] + .035, A[2] + s * .002], [0, 0, s]); }
+    }, (x) => { const f = clamp01((x - P[k]) / (P[k + 1] - P[k])), h = 4 * f * (1 - f); return [.07 * h, .035 * h, x * 2.2]; }); b.pop(); }
     const b = area(32, -80); // trench, spoil, a steel plate and a stack of pipe
     b.paint(PAL.soot); b.quad([29.7, .012, -83.8], [33.6, .012, -83.9], [33.5, .012, -81.7], [29.8, .012, -81.6], [0, 1, 0]); b.paint(PAL.ink, { k: .5 }); b.quad([29.95, .02, -83.6], [33.35, .02, -83.65], [33.3, .02, -81.95], [30, .02, -81.85], [0, 1, 0]);
     b.paint(PAL.steel, { gloss: .3, k: .8 }); b.box({ w: 1.2, h: .04, d: 2.6, x: 31.3, y: .02, z: -82.7, ch: .012 });
@@ -227,7 +244,8 @@ export function build(ctx) {
 
   for (const [k, b] of groups) ctx.add('street-' + k, b, { cast: true });
 
-  steam(ctx, GRATES); pigeons(ctx); papers(ctx);
+  softs.done(); if (LIDS.tick) ctx.tick(LIDS.tick);
+  steam(ctx, GRATES); pigeons(ctx); litter(ctx);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -238,6 +256,7 @@ function steam(ctx, grates) {
   for (const [x, z, top] of STACKS) plumes.push([x, top - .38, z, 9, .36, 1.75, 4.6, .9]);
   // Manhole lids, same positions as ground.js.
   for (const [x, z, h] of [[-2.1, 2.2, 6.2], [L[0] + .1, -50, 5.4], [L[2] + .1, -126, 5.8], [L[2] + .1, 113, 5.6], [-34, -.6, 5], [32, -79.3, 6]]) plumes.push([x, .03, z, h, .3, 1.25, 2.7, 3.4]);
+  for (const [x, y, z, h, r0, r1] of VENTS) plumes.push([x, y, z, h, r0, r1, h * .45, .8]);
   for (const [x, z] of grates) for (const o of [-.95, .95]) plumes.push([x, CURB + .04, z + o, 3 + o * .4, .42, .95, 1.5, 3.2]);
 
   const pos = [], aQ = [], aA = [], aB = [], idx = [];
@@ -251,13 +270,16 @@ function steam(ctx, grates) {
 
   const uS = { value: 0 }, NS = STREETS.length;
   const mat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { ...U, uS }, defines: { NP: ctx.low ? 7 : 11 },
-    vertexShader: `attribute vec2 aQ; attribute vec4 aA; attribute vec3 aB; uniform vec3 uSunDir;
-varying vec2 vQ; varying vec3 vW; flat varying vec4 vA; flat varying vec4 vB; varying float vFade;
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { ...U, ...WIND, uS }, defines: { NP: ctx.low ? 7 : 11 },
+    vertexShader: `attribute vec2 aQ; attribute vec4 aA; attribute vec3 aB; uniform vec3 uSunDir; uniform float uS;
+${WIND_GLSL}varying vec2 vQ; varying vec3 vW; flat varying vec4 vA; flat varying vec4 vB; varying float vFade;
 void main(){
   vec2 c=cameraPosition.xz-position.xz; float d=max(length(c),.01); c/=d; vec3 R=vec3(c.y,0.,-c.x);
   vQ=vec2(aQ.x*(aA.w+aA.z*1.5+.2),aQ.y*(aA.x+aA.z*1.6)); vW=position+R*vQ.x+vec3(0.,vQ.y,0.);
-  vA=aA; vB=vec4(aB.x,aB.y,R.x,dot(R,uSunDir)); vFade=smoothstep(aB.z*.3,aB.z,d);
+  // A gust lays the plume over and presses it down: down the avenue between the walls, across it in the side streets.
+  float g=windAt(position.xz); vec2 D=aA.w*mix(vec2(.60-.40*g,.20+.72*g),vec2(.60+.36*g,.20*g),step(14.,abs(position.x)));
+  vA=vec4(aA.x*(1.-.16*g),aA.yzw); vB=vec4(aB.x,aB.y,dot(D,R.xz),dot(R,uSunDir)); vFade=smoothstep(aB.z*.3,aB.z,d);
+  vFade*=.80+.20*sin(uS*.15707963+aB.x*17.)*sin(uS*.26179939+aB.x*31.); // each breathes in its own time
   gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }`,
     fragmentShader: `varying vec2 vQ; varying vec3 vW; flat varying vec4 vA; flat varying vec4 vB; varying float vFade; uniform float uS;
 ${GLSL_COMMON}
@@ -273,7 +295,7 @@ void main(){
     float fi=float(i), p=fract(fi/float(NP)+uS/vB.y+vB.x), hs=pHash(vec2(fi*1.7+.31,vB.x*9.1+.73));
     float r=mix(vA.y,vA.z,pow(p,.75))*(.78+.44*hs), ero=smoothstep(.60,1.,p);
     float y=vA.x*(1.-pow(1.-p,1.5))+vA.y*.5;
-    float x=vB.z*vA.w*(p*p*.7+p*.3)+(sin(fi*2.4+vB.x*6.283)*.45+.16*sin(uS*.5235988+fi*1.9))*r*smoothstep(0.,.25,p);
+    float x=vB.z*(p*p*.7+p*.3)+(sin(fi*2.4+vB.x*6.283)*.45+.16*sin(uS*.5235988+fi*1.9))*r*smoothstep(0.,.25,p);
     vec2 d=q-vec2(x,y); float l=length(d); if(l>r*1.35) continue;
     float a=atan(d.y,d.x+1e-5);
     float rr=r*(.84+.20*abs(sin(a*2.5+hs*6.283+uS*.1745329*(hs>.5?1.:-1.)))+(pNoise(q*2.6+fi*7.3)-.5)*.16);
@@ -290,111 +312,4 @@ void main(){
   });
   const mesh = new THREE.Mesh(g, mat); mesh.name = 'steam'; mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = false; ctx.scene.add(mesh);
   ctx.tick((t) => { uS.value = ((t % 3600) + 3600) % 3600; });
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// PIGEONS. On the ground each bird is a pure function of the clock; taking off is this player's own business.
-
-function pigeons(ctx) {
-  const FLOCKS = [[-18, -109.2, 10, 1.5, 3.4], [-17.5, -60.7, 9, 1.3], [16.6, 58.3, 9, 1.5], [29, 107, 11, 1.8], [35.4, 132, 8, 1.8]]; // x, z, birds, spread, extra flying height (the first flock circles over the Duffy cross, top y 6)
-
-  // ---- the bird, about 30 cm long, facing +z
-  const body = new Builder(), fold = new Builder(), legs = new Builder(), wings = [1, -1].map(() => new Builder());
-  {
-    const P = [[.112, -.145], [.12, -.085], [.12, -.01], [.137, .052], [.176, .084], [.216, .094], [.243, .108], [.24, .134]], r = [.017, .05, .069, .062, .04, .027, .031, .010];
-    body.paint(PAL.white); body.tube(P.map(([y, z]) => [0, y, z]), (t) => r[Math.round(t * 7)], 6, { colorAt: (i) => (i === 4 ? PAL.copper : i === 5 ? mix(PAL.copper, PAL.oxblood, .4) : i > 5 ? PAL.steel : null) });
-    body.at({ y: .108, z: -.18, rx: .14 }, () => { body.paint(PAL.white, { k: .9 }); body.box({ w: .07, h: .016, d: .1 }); body.paint(PAL.ink); body.box({ w: .078, h: .014, d: .035, y: .001, z: -.064 }); });
-    body.paint(PAL.ink); body.tube([[0, .238, .13], [0, .226, .166]], (t) => .010 - .008 * t, 4); body.paint(ORANGE, { glow: .3 }); for (const s of [-1, 1]) body.box({ w: .006, h: .013, d: .013, x: s * .029, y: .241, z: .112 });
-    for (const s of [-1, 1]) {
-      fold.paint(PAL.white, { k: .92 }); fold.ball({ r: .062, x: s * .05, y: .13, z: -.035, sx: .36, sy: .74, sz: 1.72, seg: 6, rows: 4 });
-      fold.paint(PAL.ink); for (const [z, h] of [[-.062, .05], [-.096, .036]]) fold.box({ w: .012, h, d: .016, x: s * .066, y: .13 - h / 2, z });
-      legs.paint(PAL.rust); legs.tube([[s * .024, .09, 0], [s * .026, .012, .004]], .006, 4); legs.box({ w: .034, h: .008, d: .052, x: s * .027, z: .012 });
-    }
-    wings.forEach((w, i) => w.at({ sx: i ? -1 : 1, sy: 1, sz: 1 }, () => w.at({ rx: -H }, () => { // drawn flat, x outward, y backward
-      w.paint(PAL.white); w.extrude([[0, -.055], [.14, -.085], [.24, -.05], [.22, .055], [.12, .075], [0, .07]], .012); w.paint(PAL.ink); w.extrude([[.235, -.052], [.36, .035], [.215, .058]], .010);
-    })));
-  }
-
-  const birds = [], TINT = [PAL.steel, mix(PAL.steel, PAL.slate, .6), PAL.slate, mix(PAL.slate, PAL.soot, .55), PAL.bone, mix(PAL.rust, PAL.bone, .35)].map((h) => new THREE.Color(h));
-  const flocks = FLOCKS.map(([x, z, n, spread, lift = 0], f) => {
-    const q = rng(300 + f), k = ctx.low ? Math.ceil(n * .6) : n, F = { x, z, birds: [], t0: -1e6, until: -1e6, shown: true };
-    for (let i = 0; i < k; i++) {
-      const a = i * 2.39996, d = Math.sqrt((i + .5) / k) * spread; // evenly shuffled over the patch
-      const b = { i: birds.length, x: x + Math.cos(a) * d, z: z + Math.sin(a) * d, a: .22 + q() * .4, b: .22 + q() * .4, P: [24, 30, 36, 40][Math.floor(q() * 4)], n: 3 + Math.floor(q() * 3), o: q(), e: q() * 6, dir: q() < .5 ? 1 : -1, s: 1.2 + q() * .25,
-        wait: q() * .5, R: 3.4 + q() * 2.8, h: 3.6 + lift + q() * 3, w: (q() < .85 ? 1 : -1) * (f % 2 ? 1 : -1), f: 0, tint: TINT[Math.floor(q() * q() * TINT.length * 1.6) % TINT.length] };
-      birds.push(b); F.birds.push(b);
-    }
-    return F;
-  });
-
-  const mk = (b, tinted = true) => { const m = new THREE.InstancedMesh(b.geometry(), ctx.paintMat, birds.length); m.name = 'pigeons'; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; m.visible = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (tinted) for (const o of birds) m.setColorAt(o.i, o.tint); ctx.scene.add(m); return m; };
-  const mBody = mk(body), mFold = mk(fold), mLegs = mk(legs, false), mWing = wings.map((w) => mk(w)), all = [mBody, mFold, mLegs, ...mWing];
-  const M = new THREE.Matrix4(), T = new THREE.Matrix4(), W = new THREE.Matrix4(), NONE = new THREE.Matrix4().makeScale(0, 0, 0), Q = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, 'YXZ'), V = new THREE.Vector3(), S = new THREE.Vector3();
-  const turn = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
-
-  let frames = 0, T0 = 0, cx = 0, cz = 0, speed = 0;
-  ctx.tick((t, dt, camera) => {
-    const c = camera.position; T0 += dt;
-    if (dt > 0) { const v = Math.min(12, Math.hypot(c.x - cx, c.z - cz) / dt); speed += (v - speed) * .3; } cx = c.x; cz = c.z;
-    if (frames < 2) { frames++; return; } // the city's one-off shadow map is drawn on the first frame
-    for (const m of all) m.visible = true;
-    for (const F of flocks) {
-      const far = Math.hypot(F.x - c.x, F.z - c.z), show = far < 85;
-      if (!show) { if (F.shown) { for (const b of F.birds) for (const m of all) m.setMatrixAt(b.i, NONE); F.shown = false; } continue; }
-      F.shown = true;
-      if (far < 5 && speed > .5) { if (T0 > F.until) { F.t0 = T0; F.until = T0 + 5.5; } else F.until = Math.max(F.until, T0 + 3); } // someone walks into them
-      for (const b of F.birds) {
-        const up = T0 > F.t0 + b.wait && T0 < F.until + b.wait * 3; b.f = clamp01(b.f + (up ? dt / 1.4 : -dt / 2.1));
-        // Strut and stop round a small loop; the sine holds the bird still n times a lap, and then it pecks.
-        const u = ((t / b.P + b.o) % 1) * TAU, w = b.n * u + b.e, ph = b.dir * (u - Math.sin(w) * .98 / b.n) + b.e, go = 1 - .98 * Math.cos(w);
-        let x = b.x + b.a * Math.cos(ph) + b.a * .35 * Math.cos(2 * ph + b.e), z = b.z + b.b * Math.sin(ph);
-        const dx = b.dir * (-b.a * Math.sin(ph) - b.a * .7 * Math.sin(2 * ph + b.e)), dz = b.dir * b.b * Math.cos(ph);
-        let yaw = Math.atan2(dx, dz), y = CURB + .012, tilt = (1 - ss(.12, .5, go)) * (.62 + .62 * Math.sin((t % 60) * TAU * 1.2 + b.e * 3)), roll = 0;
-        const nod = Math.min(1, go) * .014 * Math.sin(ph * 38); x += Math.sin(yaw) * nod; z += Math.cos(yaw) * nod;
-        const k = ss(0, 1, b.f), fly = b.f > .015;
-        if (fly) {
-          const om = b.w * 5.6 / b.R, a = ((t * om) % TAU) + b.o * TAU, ox = F.x + Math.cos(a) * b.R, oz = F.z + Math.sin(a) * b.R, oy = CURB + b.h + .5 * Math.sin(a * 2 + b.e);
-          x = lerp(x, ox, k); z = lerp(z, oz, k); y = lerp(y, oy, Math.pow(k, .7)); yaw = turn(yaw, Math.atan2(-Math.sin(a) * b.w, Math.cos(a) * b.w), clamp01(k * 2.5));
-          tilt = lerp(tilt * (1 - clamp01(b.f * 6)), -.55 * 4 * k * (1 - k), clamp01(b.f * 6)); roll = b.w * .4 * k;
-        }
-        // Tip about the hip, 9 cm up, so the beak reaches the ground and the feet stay put.
-        E.set(tilt, yaw, roll); Q.setFromEuler(E); S.setScalar(b.s); M.compose(V.set(x, y + .09 * b.s, z), Q, S); T.makeTranslation(0, -.09, 0); M.multiply(T); mBody.setMatrixAt(b.i, M);
-        if (fly) {
-          const glide = k > .95 && Math.sin(t % 60 * TAU * .15 + b.e) > .35, flap = glide ? .22 + .05 * Math.sin(t * 3 + b.e) : .12 + .95 * Math.sin((t % 60) * TAU * 6 + b.e * 2);
-          mFold.setMatrixAt(b.i, NONE); mLegs.setMatrixAt(b.i, NONE);
-          for (let i = 0; i < 2; i++) { const s = i ? -1 : 1; W.makeRotationZ(s * flap); W.setPosition(s * .035, .15, -.015); T.multiplyMatrices(M, W); mWing[i].setMatrixAt(b.i, T); }
-        } else {
-          mFold.setMatrixAt(b.i, M); E.set(0, yaw, 0); Q.setFromEuler(E); M.compose(V.set(x, y, z), Q, S); mLegs.setMatrixAt(b.i, M);
-          mWing[0].setMatrixAt(b.i, NONE); mWing[1].setMatrixAt(b.i, NONE);
-        }
-      }
-    }
-    for (const m of all) m.instanceMatrix.needsUpdate = true;
-  });
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// STRAY NEWSPAPER. Pages that lie still, then slide off with the next gust.
-
-function papers(ctx) {
-  const b = new Builder(), N = 5, W = .21, Z = (i) => -.3 + .6 * i / N, Y = (i) => .012 + .055 * (i / N) ** 3 + .05 * (1 - i / N) ** 4;
-  const strip = (i, x0, x1, f0, f1, o, dir) => { const y = (f) => lerp(Y(i), Y(i + 1), f) + o, z = (f) => lerp(Z(i), Z(i + 1), f); b.quad([x0, y(f0), z(f0)], [x1, y(f0), z(f0)], [x1, y(f1), z(f1)], [x0, y(f1), z(f1)], [0, dir, 0]); };
-  for (let i = 0; i < N; i++) {
-    b.paint(PAL.bone); strip(i, -W, W, 0, 1, 0, 1); b.paint(PAL.bone, { k: .8 }); strip(i, -W, W, 0, 1, -.004, -1);
-    if (i === 0) { b.paint(PAL.ink); strip(i, -W + .03, W - .03, .3, .85, .004, 1); } // headline
-    else { b.paint(PAL.granite); strip(i, -W + .03, -.015, .08, i === 4 ? .5 : .9, .004, 1); if (i < 3) { b.paint(i === 1 ? PAL.slate : PAL.soot); strip(i, .015, W - .03, i === 1 ? .1 : 0, 1, .004, 1); } else { b.paint(PAL.granite); strip(i, .015, W - .03, .15, .8, .004, 1); } }
-  }
-  // [centre x, z, reach in x, reach in z, seconds a lap]; all on pavement
-  const PAGES = [[-17.6, -62, 1.8, 4, 48], [-11.6, -34, 1.6, 9, 80], [-10.9, 44, 1.5, 11, 90], [-11.8, -104, 1.6, 8, 72], [-19.5, -103.6, 1.6, 2.6, 60], [10.6, -44, 1.6, 9, 75], [10.4, -112, 1.6, 8, 90], [16, 57, 1.8, 5, 60], [28.8, 108, 1.7, 5, 72], [35.6, 131, 1.6, 6, 80], [14.4, 129, 1.2, 5, 60], [-11.2, 122, 1.6, 9, 96], [10.4, 190, 1.5, 9, 80], [15.4, 97, 1.2, 4, 48]];
-  const m = new THREE.InstancedMesh(b.geometry(), ctx.paintMat, PAGES.length); m.name = 'papers'; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; m.visible = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); ctx.scene.add(m);
-  const o = new THREE.Object3D(); o.rotation.order = 'YXZ'; let frames = 0;
-  ctx.tick((t) => {
-    if (frames < 2) { frames++; return; } m.visible = true;
-    PAGES.forEach(([x, z, a, c, P], i) => {
-      const e = i * 1.7, u = ((t / P + i * .37) % 1) * TAU, n = 4, ph = u - Math.sin(n * u + e) * .97 / n, go = (1 - .97 * Math.cos(n * u + e)) / 2, g = go * go, s = t % 60; // go: 0 lying still .. 1 full gust
-      o.position.set(x + a * Math.sin(ph * 2 + e), CURB + .012 + g * (.10 + .08 * Math.sin(s * TAU * 1.3 + e)), z + c * Math.sin(ph + e));
-      o.rotation.set(g * .35 * Math.sin(s * TAU * 1.7 + e), e + ph * 3, g * .4 * Math.sin(s * TAU * 1.1 + e * 2)); o.scale.setScalar(1.15); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
-    });
-    m.instanceMatrix.needsUpdate = true;
-  });
 }

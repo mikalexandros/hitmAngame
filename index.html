@@ -53,7 +53,7 @@ input::placeholder{color:#6e6c6a}
 .pad{display:none;pointer-events:auto;touch-action:none;width:68px;height:68px;padding:3px 0 0;border-radius:50%;font-size:14px;background:rgba(25,27,32,.55);border:2px solid rgba(245,239,226,.55);text-shadow:none}
 .pad:hover,.pad:active{background:rgba(25,27,32,.8)}
 .touch .pad.on{display:block}
-#padGun{right:20px;bottom:128px}#padFire{right:96px;bottom:60px;width:84px;height:84px;background:rgba(207,47,29,.6)}#padPic{right:20px;top:20px}#padPress{right:40px;bottom:70px;width:96px;height:96px}
+#padGun{right:20px;bottom:128px}#padFire{right:96px;bottom:60px;width:84px;height:84px;background:rgba(207,47,29,.6)}#padPic{right:20px;top:20px}#padPress{right:40px;bottom:70px;width:96px;height:96px}#padCar{left:20px;bottom:128px;width:76px;height:76px}#padHorn{right:96px;bottom:60px;width:84px;height:84px}#padView{right:20px;bottom:150px}
 .touch #pic{right:100px}
 #stop{display:none;pointer-events:auto;left:14px;top:12px;width:48px;height:48px;padding:0;border-radius:50%;background:rgba(25,27,32,.55)}
 #stop::before{content:"";display:block;width:14px;height:16px;margin:auto;border:solid #f5efe2;border-width:0 5px}
@@ -92,7 +92,7 @@ input::placeholder{color:#6e6c6a}
   <div id="life"><div id="lifeBar"></div></div>
   <div id="ammo"></div>
   <canvas id="pic" width="320" height="400" aria-label="Target"></canvas>
-  <button class="pad" id="padGun" type="button">Gun</button><button class="pad" id="padFire" type="button">Fire</button><button class="pad" id="padPic" type="button">Picture</button><button class="pad" id="padPress" type="button">Tap</button>
+  <button class="pad" id="padGun" type="button">Gun</button><button class="pad" id="padFire" type="button">Fire</button><button class="pad" id="padPic" type="button">Picture</button><button class="pad" id="padPress" type="button">Tap</button><button class="pad" id="padCar" type="button">Drive</button><button class="pad" id="padHorn" type="button">Horn</button><button class="pad" id="padView" type="button">View</button>
   <button id="stop" type="button" aria-label="Pause"></button>
   <div id="veil"></div>
   <div id="word" role="status"></div>
@@ -117,7 +117,7 @@ input::placeholder{color:#6e6c6a}
     <form id="coop"><input id="code" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Party code" aria-label="Party code"><button id="go">Play together</button></form>
   </div>
   <p id="note" role="status"></p>
-  <p id="keys">WASD walk, Shift run, mouse look. Right mouse or Q: gun. Left mouse: fire. R: reload. Tab: picture. Escape: pause. On a phone: left thumb walks, right thumb looks.</p>
+  <p id="keys">WASD walk, Shift run, mouse look. Right mouse or Q: gun. Left mouse: fire. R: reload. Tab: picture. E at a car: get in or out. Driving: WASD, Space handbrake, click horn, C view. Escape: pause. On a phone: left thumb walks and drives, right thumb looks.</p>
 </main>
 <script type="module" src="./src/main.js"></script>
 </body>

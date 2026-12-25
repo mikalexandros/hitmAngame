@@ -91,7 +91,8 @@ vec3 aerial(vec3 c, vec3 wp){
 const SKIN_GLSL = /* glsl */`
 #ifdef PAINT_SKIN
 uniform highp sampler2D uBones; attribute vec4 aSkin; attribute vec4 aA; attribute vec4 aB;
-mat4 pBone(float b,float row){ int x=int(b+.5)*3, y=int(row+.5);
+// Four rows of the animation lie side by side in one row of the texture, so a rig can have four times as many as a texture is high.
+mat4 pBone(float b,float row){ int r=int(row+.5), x=int(b+.5)*3+(r%4)*(textureSize(uBones,0).x/4), y=r/4;
   return transpose(mat4(texelFetch(uBones,ivec2(x,y),0),texelFetch(uBones,ivec2(x+1,y),0),texelFetch(uBones,ivec2(x+2,y),0),vec4(0.,0.,0.,1.))); }
 mat4 pPose(float b,vec4 a){ return pBone(b,a.x)*(1.-a.z)+pBone(b,a.y)*a.z; }
 mat4 pClip(vec4 a){ mat4 m=pPose(aSkin.x,a)*aSkin.z; if(aSkin.w>.001) m+=pPose(aSkin.y,a)*aSkin.w; return m; }

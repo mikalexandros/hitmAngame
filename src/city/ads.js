@@ -2,7 +2,10 @@
 // A picture that is missing, broken or too slow is simply not there; whoever wanted it hangs something else.
 const NAMES = ['bakker-pano', 'bakker-tall', 'bakker-bill', 'allowed-pano', 'allowed-tall', 'allowed-bill', 'stay-wide', 'stay-square', 'stay-tall',
   'flipper-hero', 'flipper-tall', 'flipper-small', 'mosterd-strip', 'mosterd-square', 'mosterd-small', 'stroop-wide', 'stroop-hero', 'stroop-bill',
-  'ding-pano', 'ding-tall', 'mart-wide', 'mart-small', 'beau-tall', 'beau-hero', 'put-square', 'put-strip', 'slavink-tall', 'steko-square', 'steko-hero', 'steko-bill'];
+  'ding-pano', 'ding-tall', 'mart-wide', 'mart-small', 'beau-tall', 'beau-hero', 'put-square', 'put-strip', 'slavink-tall', 'steko-square', 'steko-hero', 'steko-bill',
+  // version 4: a second look for every brand
+  'allowed-square', 'bakker-hero', 'beau-square', 'ding-hero', 'flipper-wide', 'mart-tall', 'mosterd-tall', 'stroop-tall', 'put-tall', 'slavink-hero', 'steko-tall',
+  'stay-dust', 'stay-hello', 'stay-twee', 'stay-line', 'laxi-wide', 'laxi-tall', 'laxi-square', 'laxi-bill', 'laxi-strip'];
 const PATIENCE = 12000; // ms, for all of them together
 
 const pictures = new Map(), late = new Promise((r) => setTimeout(r, PATIENCE));

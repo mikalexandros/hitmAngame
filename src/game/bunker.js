@@ -3,13 +3,16 @@
 //   buildBunker(ctx) -> { group, origin, show(on), update(t,dt), marks, displays, door, material, solids, inside(p) }
 //     marks.client[0..5], marks.door, marks.table, marks.players = { x, y, z, yaw }, counted from the room's origin
 //     displays.<name>: place(slot 0..3), arm(kind, vague) loads the target with the device still dark, show(kind, vague), hide()
-//       .focus = { pos, n, w, h }: middle of the picture, the way it faces, its size (room space)
+//       .focus = { pos, n, w, h, aim }: middle of the picture, the way it faces, its size, and aim = the spot where the target himself is to be seen: what somebody points at (room space)
+//     bodies(chair) every solid thing in reach of an arm, for Actor.solids, with the display that stands there now; chair = the one somebody sits on, left out
+//     free(x, z, r) is there room to stand   resolve(p, r) moves a walker { x, z } out of the furniture
 //     door.set(open 0..1, wheel turns), door.day(0..1) daylight behind it
 // Room space: x -4.3..4.3, z -5.2 (wall behind the table) .. 5.2 (steel door), floor y 0, vault crown y 4.0.
 import * as THREE from 'three';
 import { PAL } from '../style.js';
 import { Builder, ring, mix, rng } from '../kit.js';
 import { PEOPLE } from '../people.js';
+import { LOOKS } from './looks.js';
 import { interior, mirrorFloor, renderInto, beam, dust, Actor, NOISE, SKIN, SHADE, CONCRETE, WOOD, RUSTY } from './room.js';
 
 const PI = Math.PI, TAU = PI * 2, ORIGIN = [0, -400, 0];
@@ -126,7 +129,7 @@ function table(b) {
       b.tube([[s * 1.46, .36, -.39], [s * 1.46, .36, .39]], .016, 7); for (const q of [1, -1]) b.box({ w: .09, h: .016, d: .09, x: s * 1.50, z: q * .47, ch: .005 });
       b.box({ w: .02, h: .062, d: d + .006, x: s * (w / 2 + .004), y: y - .056, ch: .004 }); // steel lipping, end grain hidden
     }
-    b.tube([[-1.46, .36, 0], [1.46, .36, 0]], .016, 7); b.box({ w: 2.8, h: .045, d: .035, y: y - .099, z: -.36, ch: .006 }); b.box({ w: 2.8, h: .045, d: .035, y: y - .099, z: .36, ch: .006 });
+    b.tube([[-1.46, .36, 0], [1.46, .36, 0]], .016, 7); b.box({ w: 2.8, h: .045, d: .035, y: y - .099, z: -.20, ch: .006 }); b.box({ w: 2.8, h: .045, d: .035, y: y - .099, z: .36, ch: .006 });
   });
 }
 function chair(b, x, z, ry) {
@@ -229,16 +232,29 @@ function wheel(b) {
 }
 
 // ───────────────────────── the target on film: a tiny stage that is only ever seen through a lens ─────────────────────────
+const HOLD = 2.3; // seconds each view stays on a screen
 const personOf = (kind) => PEOPLE[kind] || PEOPLE[String(kind).split('#')[0]] || PEOPLE.man;
 // Lens positions round a target who stands at 0 and faces +z: [position, looks at, angle, clip]
 const VIEW = {
   front: [[.95, 1.50, 4.6], [.10, 1.08, 0], 27, 'walk'], face: [[.62, 1.64, 2.5], [.02, 1.56, 0], 15, 'look'], side: [[4.7, 1.30, .9], [0, .98, .12], 27, 'walk'], high: [[-3.1, 4.9, 5.2], [0, .92, 0], 21, 'walk'],
   back: [[-1.15, 1.62, -3.9], [.05, 1.10, 0], 27, 'walk'], legs: [[1.5, .42, 2.9], [0, .46, 0], 24, 'walk'], wait: [[-1.5, 1.45, 4.0], [.12, 1.12, 0], 25, 'look'], far: [[2.6, 1.9, 9.5], [-.35, 1.10, 0], 14, 'walk'], over: [[.35, 2.6, -3.2], [-.05, 1.30, 0], 24, 'look'],
   head: [[.30, 1.60, 2.6], [0, 1.58, 0], 9, 'walk'], body: [[-1.2, 1.25, 2.6], [0, 1.18, 0], 17, 'walk'], feet: [[1.1, .32, 2.2], [0, .20, 0], 16, 'walk'],
+  // The careful ones: each shows something you could pick out in a crowd, and none of them the face. From behind, past the ear, cut off at the collar, down the coat.
+  nape: [[1.05, 1.74, -1.75], [0, 1.53, 0], 19, 'walk'], temple: [[2.25, 1.66, -1.15], [0, 1.56, 0], 13, 'walk'], rear: [[-1.55, 1.52, -2.35], [0, 1.24, 0], 24, 'walk'], torso: [[.80, 1.28, 2.7], [0, 1.06, 0], 17, 'walk'], hip: [[.95, 1.0, 2.9], [0, .84, 0], 19, 'walk'],
 };
-class Studio {
+// What people would call out about somebody (the tags in looks.js), and the picture that shows it best, strongest signs first.
+const CLUES = [
+  [/headscarf|beanie|beret|peaked|\bcap\b|\bhat\b/, 'nape'], [/backpack|\bhood|ponytail/, 'rear'], [/umbrella|\bbag\b|camera/, 'hip'], [/scarf|\btie\b|roll-neck/, 'torso'], [/headphones|\bbun\b|topknot|quiff|curly|shaved|\bbald\b/, 'nape'],
+  [/trainers|boots/, 'feet'], [/glasses|beard|moustache/, 'temple'], [/\bbob\b|\bhair\b/, 'nape'], [/jeans/, 'feet'], [/belted|suit/, 'torso'],
+];
+/** Three different pictures in which this person can be told from others, best first; filled up with what everybody has. */
+function cluesOf(kind) {
+  const tags = ((LOOKS[kind] && LOOKS[kind].tags) || []).join(', '), o = []; for (const [re, view] of CLUES) if (re.test(tags) && !o.includes(view)) o.push(view);
+  for (const v of ['nape', 'torso', 'feet']) if (!o.includes(v)) o.push(v); return o.slice(0, 3);
+}
+export class Studio {
   constructor(low) {
-    this.g = new THREE.Group(); this.low = low; this.actor = null; this.person = null; this.scroll = 0; this.time = 0; this.fresh = false; this.vague = 0; this.list = ['front']; this.turn = 0;
+    this.g = new THREE.Group(); this.low = low; this.actor = null; this.person = null; this.scroll = 0; this.time = 0; this.fresh = false; this.vague = 0; this.list = ['front']; this.details = ['feet', 'body', 'head']; this.clues = []; this.turn = 0;
     this.mat = interior({ ambient: mix(PAL.navy, PAL.slate, .5), ambientPower: .75, haze: .004, lamps: [
       { pos: [2.6, 4.2, 3.6], color: mix(PAL.tkts, PAL.white, .52), power: 9, range: 16 }, { pos: [-3.6, 3.2, 2.6], color: mix(PAL.glassBlue, PAL.white, .30), power: 8, range: 16 },
       { pos: [-1.6, 3.6, -4.0], color: PAL.lamp, power: 14, range: 16 }, { pos: [1.4, 2.2, 5.2], color: PAL.white, power: 3.6, range: 14 }] });
@@ -262,15 +278,19 @@ void main(){ float i=float(gl_InstanceID)+1., a=h(i), b=h(i+37.), c=h(i+71.), d=
   target(kind, vague) {
     const p = personOf(kind); this.vague = vague;
     if (p !== this.person) { if (this.actor) this.actor.remove(); this.person = p; this.actor = new Actor(this.g, p, { like: this.mat }); }
-    this.list = vague > .66 ? ['back', 'far', 'legs', 'over'] : vague > .33 ? ['far', 'back', 'wait', 'high'] : ['front', 'side', 'face', 'high'];
+    // Vague is a matter of where the lens stood, not of fog: the coat, the hair, the bag can be read, the face cannot.
+    const c = this.clues = cluesOf(kind); this.list = vague > .66 ? ['back', c[0], c[1], 'over'] : vague > .33 ? ['far', c[0], 'back', c[1]] : ['front', 'face', 'side', 'high'];
+    this.details = vague > .33 ? ['feet', c.find((v) => v !== 'nape' && v !== 'feet') || 'torso', c.includes('temple') ? 'temple' : 'nape'] : ['feet', 'body', 'head'];
     this.time = 0; this.cut = -1; this.crop = 0; this.all = true;
   }
+  /** From the top, for whoever is about to watch: a moment of the last picture while the device warms up, then the best ones. */
+  rewind() { this.time = -HOLD; this.cut = -1; }
   aim(name, aspect, drift = 0) {
     const [p, l, f] = VIEW[name], H = this.actor.height / 1.78, c = this.cam, t = this.time; c.fov = f; c.aspect = aspect; c.updateProjectionMatrix();
     c.position.set(p[0] + Math.sin(t * .43) * .10 * drift, p[1] * H + Math.sin(t * .61 + 1) * .04 * drift, p[2] + Math.sin(t * .31 + 2) * .16 * drift); this.look.set(l[0] + Math.sin(t * .52 + 3) * .03 * drift, l[1] * H + Math.sin(t * .37) * .02 * drift, l[2]); c.lookAt(this.look); c.updateMatrixWorld();
   }
   update(dt) {
-    if (!this.actor) return; this.time += dt; const cut = Math.floor(this.time / 4.6) % this.list.length;
+    if (!this.actor) return; this.time += dt; const n = this.list.length, cut = ((Math.floor(this.time / HOLD) % n) + n) % n;
     if (cut !== this.cut) { this.cut = cut; const want = VIEW[this.list[cut]][3]; this.actor.play(this.actor.has(want) ? want : 'stand', { fade: 0, at: .3 }); }
     this.actor.update(dt); const w = this.person; if (this.actor.clip === 'walk') this.scroll += dt * (w.stride || 1.4) / w.clips.walk.dur; this.dots.uniforms.uScroll.value = this.scroll % 52; this.fresh = true;
   }
@@ -280,7 +300,7 @@ void main(){ float i=float(gl_InstanceID)+1., a=h(i), b=h(i+37.), c=h(i+71.), d=
     this.aim(this.list[this.cut], this.aspect, 1); renderInto(renderer, this.feed, this.g, this.cam);
     if (this.wantCrops) for (let n = this.all ? 3 : 1; n > 0; n--) { // one of the three details per frame
       const i = this.crop = (this.crop + 1) % 3, r = this.crops, h = r.height / 3; r.viewport.set(0, h * i, r.width, h); r.scissor.set(0, h * i, r.width, h); r.scissorTest = true;
-      this.aim(['feet', 'body', 'head'][i], r.width / h, .4); renderInto(renderer, r, this.g, this.cam);
+      this.aim(this.details[i], r.width / h, .4); renderInto(renderer, r, this.g, this.cam);
     }
     this.all = false;
   }
@@ -302,12 +322,12 @@ vec3 pic(vec2 q,float b){ return texture2D(feed,q,b).rgb; }
 vec3 soft(vec2 q,float r){ if(r<.0005) return pic(q,0.); float b=r*95.; vec3 c=pic(q,b)*2.; for(int i=0;i<8;i++){ float a=float(i)*.785+.3; c+=pic(q+vec2(cos(a),sin(a)*1.6)*r*(i%2==0?1.:.55),b); } return c*.1; }
 float edge(vec2 q,vec2 h,float r,float w){ vec2 d=abs(q)-h+r; return 1.-smoothstep(-w,w,length(max(d,0.))+min(max(d.x,d.y),0.)-r); }
 void main(){
-  vec2 q=vQ; vec3 c=vec3(0.); vec3 V=normalize(cameraPosition-vP); float t=mod(uTime,3600.), blur=vague*.020;
+  vec2 q=vQ; vec3 c=vec3(0.); vec3 V=normalize(cameraPosition-vP); float t=mod(uTime,3600.), blur=vague*.0085;
 #ifdef WALL
   // The picture, and beside it three details held still by thin dark gutters.
   vec2 m=q*vec2(2.3,1.3), w=fwidth(m); float a=edge(m-vec2(.86,.65),vec2(.83,.615),.012,w.x);
   c=soft((m-vec2(.03,.035))/vec2(1.66,1.23),blur)*a;
-  for(int i=0;i<3;i++){ vec2 o=vec2(1.995,.2345+float(i)*.4155), h=vec2(.275,.1995); float k=edge(m-o,h,.012,w.x), s=smoothstep(.25+.2*float(2-i),.45+.2*float(2-i),on); vec2 u=clamp((m-o)/h*.5+.5,.004,.996); c+=texture2D(crops,vec2(u.x,(u.y+float(i))/3.),vague*4.5).rgb*k*s; }
+  for(int i=0;i<3;i++){ vec2 o=vec2(1.995,.2345+float(i)*.4155), h=vec2(.275,.1995); float k=edge(m-o,h,.012,w.x), s=smoothstep(.25+.2*float(2-i),.45+.2*float(2-i),on); vec2 u=clamp((m-o)/h*.5+.5,.004,.996); c+=texture2D(crops,vec2(u.x,(u.y+float(i))/3.),vague*1.9).rgb*k*s; }
   c=c*1.15+tint*.006; c*=smoothstep(0.,.35,on);
 #endif
 #ifdef FLAT
@@ -339,20 +359,22 @@ void main(){
 }
 
 class Display {
-  constructor(R, slots) { this.R = R; this.slots = slots; this.g = null; this.on = 0; this.want = 0; this.lamp = null; this.slot = 0; this.focus = { pos: new THREE.Vector3(), n: new THREE.Vector3(0, 0, 1), w: 1, h: 1 }; this.vague = 0; }
+  constructor(R, slots) { this.R = R; this.slots = slots; this.g = null; this.on = 0; this.want = 0; this.lamp = null; this.slot = 0; this.focus = { pos: new THREE.Vector3(), n: new THREE.Vector3(0, 0, 1), w: 1, h: 1, aim: new THREE.Vector3() }; this.foot = []; this.vague = 0; }
   place(slot = 0) {
     this.slot = ((slot % 4) + 4) % 4; if (!this.g) { this.g = new THREE.Group(); this.R.group.add(this.g); this.stand = new THREE.Mesh(new THREE.BufferGeometry(), this.R.mat); this.g.add(this.stand); this.unit = new THREE.Group(); this.unit.rotation.order = 'YXZ'; this.g.add(this.unit); this.make(); }
-    const b = new Builder(); this.set(this.slots[this.slot], b); this.stand.visible = b.count > 0; if (b.count) { this.stand.geometry.dispose(); this.stand.geometry = b.geometry(); }
+    this.foot.length = 0; const b = new Builder(); this.set(this.slots[this.slot], b); this.stand.visible = b.count > 0; if (b.count) { this.stand.geometry.dispose(); this.stand.geometry = b.geometry(); }
     this.g.visible = true; this.on = this.want = 0; this.power(0); return this;
   }
   arm(kind, vague = 0) { if (!this.g) this.place(this.slot); for (const d of Object.values(this.R.displays)) if (d !== this) d.hide(); this.g.visible = true; this.vague = clamp(vague); this.load(kind, this.vague); this.R.active = this; return this; }
-  show(kind, vague = 0) { if (this.R.active !== this || this.kind !== kind || this.vague !== clamp(vague)) this.arm(kind, vague); this.want = 1; return this; }
+  show(kind, vague = 0) { if (this.R.active !== this || this.kind !== kind || this.vague !== clamp(vague)) this.arm(kind, vague); if (!this.want && this.s && this.s.isMesh) this.R.studio.rewind(); this.want = 1; return this; }
   hide() { this.want = this.on = 0; if (this.g) { this.power(0); this.g.visible = false; } if (this.R.active === this) { this.R.active = null; this.R.lamps[4].power = 0; } }
   load(kind, vague) { this.kind = kind; this.R.studio.target(kind, vague); }
   power() {}
   tick(t, dt) { const rate = this.speed || .9; this.on = clamp(this.on + (this.want ? dt : -dt) * rate); this.power(this.on); if (this.s && this.s.isMesh) this.R.studio.update(dt); const l = this.R.lamps[4]; if (this.lamp) { l.pos.copy(this.lamp.pos); l.dir.copy(this.lamp.dir); l.color.copy(this.lamp.color); l.cone = this.lamp.cone; l.range = this.lamp.range; l.size = this.lamp.size; l.power = this.lamp.power * this.on * this.on * (3 - 2 * this.on); } }
   light(pos, dir, color, power, range = 6, cone = 0, size = .5) { this.lamp = { pos: new THREE.Vector3(...pos), dir: new THREE.Vector3(...dir).normalize(), color: new THREE.Color(color), power, range, cone, size }; }
-  aim(x, y, z, yaw, w, h, tilt = 0) { this.focus.pos.set(x, y, z); this.focus.n.set(Math.sin(yaw) * Math.cos(tilt), -Math.sin(tilt), Math.cos(yaw) * Math.cos(tilt)); this.focus.w = w; this.focus.h = h; }
+  /** What it stands on, in the way of legs and elbows: a turned box w x d round (x, z), from y0 to y1. */
+  stands(x, z, ry, w, d, y0, y1) { this.foot.push({ x, z, ry, w, d, y0, y1 }); }
+  aim(x, y, z, yaw, w, h, tilt = 0) { this.focus.pos.set(x, y, z); this.focus.aim.set(x, y, z); this.focus.n.set(Math.sin(yaw) * Math.cos(tilt), -Math.sin(tilt), Math.cos(yaw) * Math.cos(tilt)); this.focus.w = w; this.focus.h = h; }
   solid(fill) { const b = new Builder(); fill(b); const m = new THREE.Mesh(b.geometry(), this.R.mat); this.unit.add(m); return m; }
   glass(kind, geometry) { const s = this.R.studio, m = new THREE.Mesh(geometry, screen(kind, s, this.R.mat)); m.onBeforeRender = (r) => s.film(r); return m; }
 }
@@ -363,7 +385,8 @@ class Wall4K extends Display {
     this.s = this.glass('WALL', new THREE.PlaneGeometry(2.3, 1.3)); this.s.position.z = .0335; this.unit.add(this.s); this.speed = .55;
   }
   set({ x, y, z, yaw }, b) {
-    this.unit.position.set(x, y, z); this.unit.rotation.set(0, yaw, 0); this.aim(x, y, z, yaw, 2.3, 1.3); const n = this.focus.n;
+    this.unit.position.set(x, y, z); this.unit.rotation.set(0, yaw, 0); this.aim(x, y, z, yaw, 2.3, 1.3); const n = this.focus.n; this.focus.aim.set(x - .29 * Math.cos(yaw), y, z + .29 * Math.sin(yaw)); // the picture itself, not the details beside it
+    this.stands(x, z, yaw, 2.36, .10, y - .68, y + .68);
     b.at({ x: x - n.x * .05, y: 0, z: z - n.z * .05, ry: yaw }, () => { b.paint(PAL.ink, { gloss: .15, k: 1.1 }); for (const q of [0, .025]) b.tube([[.62 + q, y - .66, .01], [.62 + q, y - .82, .015], [.66 + q * .6, .62, .02], [.63 + q, .20, .02]], .008, 6); b.paint(mix(PAL.steel, PAL.bone, .3), { gloss: .1, k: .6 }).box({ w: .24, h: .17, d: .05, x: .64, y: .10, z: .02, ch: .01 }); });
     this.light([x + n.x * .7, y - .05, z + n.z * .7], [n.x, -.15, n.z], mix(PAL.glassBlue, PAL.white, .55), 1.5, 7, 0, .8);
   }
@@ -408,6 +431,7 @@ class TubeTV extends Display {
   }
   set({ x, y, z, yaw, on }, b) {
     this.unit.position.set(x, y + .004, z); this.unit.rotation.set(0, yaw, 0); const c = Math.cos(yaw), s = Math.sin(yaw); this.aim(x - .052 * c + .175 * s, y + .209, z + .052 * s + .175 * c, yaw, .318, .268); const n = this.focus.n, P = this.focus.pos;
+    this.stands(x, z, yaw, .52, .42, y, y + .40); if (on) this.stands(x, z, yaw, .64, .56, 0, y);
     if (on === 'crate') b.at({ x, z, ry: yaw + .14 }, () => { const wood = mix(PAL.sand, PAL.umber, .42); for (let i = 0; i < 4; i++) { const yy = .012 + i * (y - .03) / 4; b.paint(wood, { k: .66 + (i % 2) * .08 }).box({ w: .60, h: (y - .03) / 4 - .012, d: .016, y: yy, z: .245, ch: .003 }); b.box({ w: .60, h: (y - .03) / 4 - .012, d: .016, y: yy, z: -.245, ch: .003 }); for (const q of [1, -1]) b.box({ w: .016, h: (y - .03) / 4 - .012, d: .474, x: q * .292, y: yy, ch: .003 }); } b.paint(mix(wood, PAL.umber, .4), { k: .7 }); for (const u of [1, -1]) for (const v of [1, -1]) b.box({ w: .05, h: y - .022, d: .05, x: u * .27, z: v * .262, y: .004, ch: .005 }); b.paint(wood, { k: .78 }).box({ w: .63, h: .02, d: .55, y: y - .02, ch: .004 }); });
     if (on === 'cart') b.at({ x, z, ry: yaw }, () => { b.paint(mix(PAL.slate, PAL.soot, .4), { glow: RUSTY, gloss: .25 }); for (const h of [.20, y - .03]) { b.box({ w: .62, h: .022, d: .48, y: h, ch: .006 }); b.box({ w: .62, h: .035, d: .012, y: h + .012, z: -.236, ch: .003 }); } for (const u of [1, -1]) for (const v of [1, -1]) { b.tube([[u * .295, .10, v * .22], [u * .295, y - .02, v * .22]], .013, 8); b.at({ x: u * .295, y: .05, z: v * .22 + .012, rz: PI / 2 }, () => b.cyl({ r: .048, h: .026, y: -.013, seg: 16, ch: .005 })); } });
     // Lead trails off behind the set.
@@ -442,7 +466,7 @@ class FilmProjector extends Display {
     const [ax, ay, az] = at, [ix, iy, iz] = img, dx = ix - ax, dz = iz - az, flat = Math.hypot(dx, dz), a = Math.atan2(dx, dz), up = Math.atan2(iy - ay - .185, flat);
     this.unit.position.set(ax, ay + .012, az); this.unit.rotation.set(-up * .55, a, 0); this.unit.updateMatrixWorld(true);
     const lens = this.lens = new THREE.Vector3(0, .185, .25).applyEuler(this.unit.rotation).add(this.unit.position);
-    this.s.position.set(ix, iy, iz); this.s.rotation.set(0, yaw, 0); this.s.scale.set(w, h, 1); this.s.material.uniforms.lens.value.copy(lens); this.aim(ix, iy, iz, yaw, w, h); const n = this.focus.n;
+    this.s.position.set(ix, iy, iz); this.s.rotation.set(0, yaw, 0); this.s.scale.set(w, h, 1); this.s.material.uniforms.lens.value.copy(lens); this.aim(ix, iy, iz, yaw, w, h); const n = this.focus.n; this.stands(ax, az, a, .24, .38, ay, ay + .58); if (on === 'cart') this.stands(ax, az, a, .48, .54, 0, ay);
     this.ray.userData.aim(lens, [ix + n.x * .02, iy, iz + n.z * .02], [.024, .018], [w / 2, h / 2]);
     b.at({ x: ax, y: ay, z: az, ry: a }, () => { b.paint(mix(PAL.oxblood, PAL.umber, .4), { k: .85 }).box({ w: .20, h: .018, d: .05, z: .10, ch: .004 }); }); // a book under its nose
     if (on === 'cart') b.at({ x: ax, z: az, ry: a }, () => { b.paint(mix(PAL.slate, PAL.soot, .4), { glow: RUSTY, gloss: .25 }); for (const q of [.22, ay - .024]) b.box({ w: .46, h: .024, d: .52, y: q, ch: .006 }); for (const u of [1, -1]) for (const v of [1, -1]) { b.tube([[u * .21, .09, v * .235], [u * .21, ay - .02, v * .235]], .012, 8); b.at({ x: u * .21, y: .045, z: v * .235 + .01, rz: PI / 2 }, () => b.cyl({ r: .044, h: .024, y: -.012, seg: 16, ch: .005 })); } b.paint(PAL.steel, { gloss: .4, k: .6 }).at({ y: .245, z: .02 }, () => { for (let i = 0; i < 3; i++) b.cyl({ r: .125 - i * .004, h: .024, y: i * .026, seg: 26, ch: .004 }); }); }); // spare reels in their tins
@@ -457,8 +481,11 @@ class FilmProjector extends Display {
 // Prints: [x, y, w, h, lean, view, clip, moment, black-and-white]
 const PRINTS = {
   clear: [[-.30, .06, .50, .66, .020, 'front', 'walk', .12, 0], [.22, .21, .40, .30, -.045, 'face', 'look', .42, 1], [.20, -.17, .30, .40, .050, 'side', 'walk', .62, 0], [.60, .10, .26, .34, -.020, 'wait', 'look', .55, 1], [.57, -.24, .34, .26, .035, 'high', 'walk', .30, 0]],
-  half: [[-.28, .08, .56, .42, -.018, 'far', 'walk', .10, 1], [-.36, -.28, .32, .24, .045, 'legs', 'walk', .60, 0], [.24, .02, .36, .50, .025, 'back', 'walk', .35, 0], [.60, .18, .26, .26, -.050, 'body', 'walk', .80, 1], [.61, -.18, .28, .36, .015, 'high', 'walk', .52, 0]],
-  vague: [[-.22, .03, .46, .60, .030, 'back', 'walk', .12, 1], [.26, .20, .40, .30, -.030, 'far', 'walk', .66, 1], [.22, -.19, .30, .30, .060, 'body', 'walk', .40, 0], [.60, -.02, .26, .36, -.035, 'legs', 'walk', .15, 1], [-.62, -.05, .22, .28, -.060, 'over', 'look', .50, 0]],
+};
+/** Two harder sets, laid out for the person who is on them: [blur, grey, lift] at the end of each print. a, b, c = the three pictures that give him away. */
+const VAGUE = {
+  half: ([a, b, c]) => [[-.28, .08, .56, .42, -.018, 'far', 'walk', .10, 0, 1.5, .12, .05], [-.40, -.27, .32, .26, .045, c, 'walk', .60, 0, .7, .30, .05], [.24, .02, .36, .50, .025, 'back', 'walk', .35, 0, .6, .10, .04], [.62, .19, .28, .28, -.050, a, 'walk', .80, 0, .8, .15, .05], [.61, -.18, .28, .36, .015, b, 'walk', .52, 0, .9, .25, .06]],
+  vague: ([a, b, c]) => [[-.22, .03, .46, .60, .030, 'back', 'walk', .12, 0, 1.3, .22, .06], [.26, .20, .40, .30, -.030, a, 'walk', .66, 0, 1.0, .15, .05], [.22, -.19, .30, .32, .060, b, 'walk', .40, 0, 1.1, .20, .07], [.60, -.02, .26, .36, -.035, c, 'walk', .15, 0, .8, .85, .05], [-.62, -.05, .22, .28, -.060, 'over', 'look', .50, 0, .9, .92, .08]],
 };
 class Prints extends Display {
   make() {
@@ -468,15 +495,16 @@ class Prints extends Display {
     this.cards = []; this.paper = this.solid((b) => b.paint(PAL.cream).box({ w: .01, h: .01, d: .001 })); this.stale = 0; this.speed = 1.2;
   }
   set({ x, y, z, yaw, board }, b) {
-    this.unit.position.set(x, y, z); this.unit.rotation.set(0, yaw, 0); this.aim(x, y, z, yaw, 1.45, .95); const n = this.focus.n; this.board = board;
+    this.unit.position.set(x, y, z); this.unit.rotation.set(0, yaw, 0); this.aim(x, y, z, yaw, 1.45, .95); const n = this.focus.n; this.board = board; this.yaw = yaw; this.stands(x, z, yaw, 1.7, .05, y - .52, y + .52);
     if (board) b.at({ x, y, z, ry: yaw }, () => { b.paint(mix(PAL.sand, PAL.umber, .22), { k: .62 }).box({ w: 1.70, h: 1.04, d: .016, y: -.52, z: -.012, ch: .003 }); b.paint(mix(PAL.umber, PAL.ink, .25), { gloss: .12 }); moulding(b, rounded(1.70, 1.04, .008, 1), [[-.012, -.02], [-.012, .008], [-.006, .014], [.022, .014], [.028, .008], [.028, -.02]]); });
     this.light([x + n.x * .40, y + .64, z + n.z * .40], [-n.x * .50, -.86, -n.z * .50], PAL.lamp, .95, 4, 1.05, .05);
   }
   load(kind, vague) {
-    this.kind = kind; const st = this.R.studio; st.target(kind, vague); st.wantCrops = false; const set = PRINTS[vague > .66 ? 'vague' : vague > .33 ? 'half' : 'clear'], r = rng(900 + this.slot);
+    this.kind = kind; const st = this.R.studio; st.target(kind, vague); st.wantCrops = false; const set = vague > .33 ? VAGUE[vague > .66 ? 'vague' : 'half'](st.clues) : PRINTS.clear, r = rng(900 + this.slot);
+    { const [cx, cy] = set[0], s = Math.sin(this.yaw), c = Math.cos(this.yaw), p = this.focus.pos; this.focus.aim.set(p.x + cx * c, p.y + cy, p.z - cx * s); } // the largest print: that is the one to point at
     for (const m of this.cards) { m.removeFromParent(); m.geometry.dispose(); } this.cards.length = 0;
     const back = new Builder(), white = mix(PAL.white, PAL.bone, .4);
-    set.forEach(([x, y, w, h, rz, view, clip, at, grey], i) => {
+    set.forEach(([x, y, w, h, rz, view, clip, at, grey, soft = 0, wash = grey ? .92 : .10, lift3 = .035], i) => {
       const curl = .010 + r() * .012, N = 6, side = r() < .5 ? 1 : -1, z0 = .008 + i * .0035, lift = (u, v) => z0 + curl * Math.max(0, -v) ** 2.2 + .006 * Math.max(0, u * side) ** 3;
       const grid = (b, W, H, o, uv) => { const id = []; for (let j = 0; j <= N; j++) for (let k = 0; k <= N; k++) { const u = k / N * 2 - 1, v = j / N * 2 - 1; id.push(b.vert(u * W / 2, v * H / 2, lift(u, v) + o, 0, .06 * Math.max(0, -v) * 2, 1, b.c, uv ? [k / N, j / N] : null)); } for (let j = 0; j < N; j++) for (let k = 0; k < N; k++) { const a = j * (N + 1) + k; b.tri(id[a], id[a + 1], id[a + N + 2]); b.tri(id[a], id[a + N + 2], id[a + N + 1]); } };
       back.at({ x, y, rz }, () => {
@@ -485,7 +513,7 @@ class Prints extends Display {
         else { back.paint(mix(PAL.bone, PAL.sand, .35), { k: .8, gloss: .04 }); const tape = (tx, ty, a) => back.at({ x: tx, y: ty, z: z0 + .0035, rz: a }, () => back.box({ w: .075, h: .024, d: .0008, y: -.012, ch: .0002 })); if (i % 2) { tape(-w / 2 + .01, h / 2 - .006, .75); tape(w / 2 - .01, h / 2 - .008, -.70); } else tape((r() - .5) * .04, h / 2 + .002, (r() - .5) * .16); }
       });
       const p = new Builder(); p.paint(PAL.white, { gloss: .14 }); p.at({ x, y, rz }, () => grid(p, w - .022, h - .022, .0009, true));
-      const m = new THREE.Mesh(p.geometry(), interior({ like: this.R.mat, map: st.shots[i].texture })); m.material.uniforms.pic.value.set(vague * [3.6, 1.5, 4.2, 2.4, 1.0][i], grey ? .92 : .10, .035, 0);
+      const m = new THREE.Mesh(p.geometry(), interior({ like: this.R.mat, map: st.shots[i].texture })); m.material.uniforms.pic.value.set(soft, wash, lift3, 0);
       let taken = false; m.onBeforeRender = (renderer) => { if (taken) return; taken = true; st.still(renderer, i, view, clip, at, (w - .022) / (h - .022)); }; this.unit.add(m); this.cards.push(m);
     });
     this.paper.geometry.dispose(); this.paper.geometry = back.geometry();
@@ -506,7 +534,7 @@ class Hologram extends Display {
     this.cone = beam({ a: [0, .07, 0], b: [0, 2.15, 0], r0: [.30, .30], r1: [.66, .66], color: pale, power: 0 }); this.unit.add(this.cone); this.pale = pale; this.speed = .5; this.spin = 0;
   }
   set({ x, y, z, s, yaw }, b) {
-    this.unit.position.set(x, y, z); this.unit.scale.setScalar(s); this.yaw = yaw; this.s = s; this.aim(x, y + 1.12 * s, z, yaw, 1.3 * s, 1.75 * s); this.spin = 0;
+    this.unit.position.set(x, y, z); this.unit.scale.setScalar(s); this.yaw = yaw; this.s = s; this.aim(x, y + 1.12 * s, z, yaw, 1.3 * s, 1.75 * s); this.focus.aim.set(x, y + 1.42 * s, z); this.stands(x, z, 0, .72 * s, .72 * s, y, y + .085 * s); if (y < .1) this.stands(x, z, 0, .62 * s, .62 * s, y, y + 1.9 * s); this.spin = 0;
     b.paint(PAL.ink, { gloss: .15 }); if (y > .1) b.tube([[x - .37 * s, y + .015, z - .1 * s], [x - .55 * s, y + .008, z - .28 * s], [x - .60 * s, y + .008, -1.12], [x - .62 * s, y - .06, -1.215], [x - .60 * s, .30, -1.225], [x - .52 * s, .012, -1.32]], .007, 6);
     else for (const q of [0, .03]) b.tube([[x + .36 * Math.sign(-x), .02, z - .1 + q], [x + .1 * Math.sign(x), .012, z - .62 + q], [x + .35 * Math.sign(x), .012, z - 1.1 + q], [x + .30 * Math.sign(x), .012, Z0 + .1]], .009, 6);
     this.light([x, y + 1.0 * s, z], [0, 1, 0], this.pale, s > .7 ? 1.0 : .5, 5.5, 0, .5);
@@ -607,11 +635,46 @@ export function buildBunker(ctx) {
   const m = (x, z, yaw) => ({ x, y: 0, z, yaw });
   const marks = {
     // behind the table; its left end; its right end; behind it to the right; back by the wall; near corner, player side
-    client: [m(-.05, -1.72, 0), m(-2.35, -.75, 1.42), m(2.62, -1.12, -1.25), m(.95, -1.66, -.22), m(-1.30, -2.85, .28), m(-2.15, .62, 2.35)],
+    client: [m(-.05, -1.72, 0), m(-2.42, -.75, 1.00), m(2.62, -1.14, -.90), m(.95, -1.72, -.24), m(-1.30, -2.85, .28), m(-2.20, .62, 1.45)], // each looks past the furniture at the players
     door: m(DOOR.x, 4.35, PI), outside: m(DOOR.x, 6.6, PI), table: m(0, TABLE.z, 0), players: { x: .05, y: 1.60, z: 1.35, yaw: PI },
   };
   // What a camera may not enter: [x0, x1, y0, y1, z0, z1].
   const solids = [[-1.98, 1.98, 0, .80, -1.24, .04], [-4.3, -3.66, 0, 2.15, -5.2, -3.2], [3.0, 4.3, 0, 1.45, -5.2, -4.45], [3.72, 4.3, 0, 2.05, 3.0, 5.2], [-4.3, -4.08, .9, 2.0, 2.1, 3.6]];
+  // The same furniture for people: what stands on the floor, as turned boxes [x, z, ry, w, d, y0, y1] or posts [x, z, r, y0, y1].
+  const CHAIRS = [[-.92, .58, PI + .22], [.74, .72, PI - .34], [-3.55, 1.18, 1.35], [1.95, -2.25, -.5]];
+  const BLOCKS = [[TABLE.x, TABLE.z, 0, TABLE.w + .03, TABLE.d + .02, 0, TABLE.y], [-3.98, -4.12, 0, .51, 1.76, 0, 2.02], [3.545, -4.84, 0, .98, .66, 0, 1.32], [VW - .26, 3.75, 0, .52, 1.26, 0, 2.0], [2.42, -.42, 1.42, .48, .13, 0, .39], [-4.2, 2.85, 0, .2, 1.4, 0, 1.9]];
+  const POSTS = [[1.72, 3.25, .16, 0, .27], [-.55, 5.07, .09, 0, .95]];
+  /** How far a circle reaches into a turned box, and which way out: fills out = [depth, nx, nz]; depth <= 0 when it stands free. */
+  const into = (x, z, r, bx, bz, ry, w, d, out) => {
+    const c = Math.cos(ry), s = Math.sin(ry), dx = x - bx, dz = z - bz, u = dx * c - dz * s, v = dx * s + dz * c, qx = Math.abs(u) - w / 2, qz = Math.abs(v) - d / 2; let a, nu = 0, nv = 0;
+    if (qx > 0 && qz > 0) { const l = Math.hypot(qx, qz); a = r - l; nu = qx / l * Math.sign(u); nv = qz / l * Math.sign(v); } else if (qx > qz) { a = r - qx; nu = Math.sign(u) || 1; } else { a = r - qz; nv = Math.sign(v) || 1; }
+    out[0] = a; out[1] = nu * c + nv * s; out[2] = -nu * s + nv * c; return out;
+  };
+  const hit = [0, 0, 0], ends = (p, r) => { const x = VW - .06 - r, a = Z0 + .06 + r; if (p.x > x) p.x = x; else if (p.x < -x) p.x = -x; if (p.z < a) p.z = a; };
+  const shove = (p, deep) => { if (hit[0] <= 0) return deep; p.x += hit[1] * hit[0]; p.z += hit[2] * hit[0]; return Math.max(deep, hit[0]); };
+  /** Moves { x, z } out of whatever stands there, in a few small shoves. The cart or crate of the display in use counts as well. */
+  const resolve = (p, r = .22) => {
+    for (let n = 0; n < 3; n++) {
+      let deep = 0;
+      for (const b of BLOCKS) { into(p.x, p.z, r, b[0], b[1], b[2], b[3], b[4], hit); deep = shove(p, deep); }
+      for (const c of CHAIRS) { into(p.x, p.z, r, c[0], c[1], c[2], .40, .46, hit); deep = shove(p, deep); }
+      for (const c of POSTS) { const dx = p.x - c[0], dz = p.z - c[1], l = Math.hypot(dx, dz) || .001; hit[0] = r + c[2] - l; hit[1] = dx / l; hit[2] = dz / l; deep = shove(p, deep); }
+      if (room.active) for (const f of room.active.foot) if (f.y0 < .1) { into(p.x, p.z, r, f.x, f.z, f.ry, f.w, f.d, hit); deep = shove(p, deep); }
+      if (deep < .002) break;
+    }
+    if (p.z < 4.8) ends(p, r); return p;
+  };
+  const try_ = { x: 0, z: 0 };
+  const free = (x, z, r = .26) => { try_.x = x; try_.z = z; resolve(try_, r); return Math.abs(try_.x - x) + Math.abs(try_.z - z) < .004; };
+  /** Fresh list for one film. A turned box becomes the upright box round it. */
+  const bodies = (chair = null) => {
+    const L = [], box = (x, z, ry, w, d, y0, y1) => { const c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry)), hx = (w * c + d * s) / 2, hz = (w * s + d * c) / 2; L.push({ box: [x - hx, y0, z - hz, x + hx, y1, z + hz] }); };
+    box(TABLE.x, TABLE.z, 0, TABLE.w + .02, TABLE.d + .01, TABLE.y - .10, TABLE.y); for (const q of [-1.46, 1.46]) box(q, TABLE.z, 0, .10, .98, 0, TABLE.y - .10); for (const b of BLOCKS.slice(1)) box(...b);
+    CHAIRS.forEach(([x, z, ry], i) => { const s = Math.sin(ry), c = Math.cos(ry); if (chair !== i) box(x, z, 0, .37, .37, .41, .468); L.push({ cap: [x - .15 * c - .245 * s, .74, z + .15 * s - .245 * c, x + .15 * c - .245 * s, .74, z - .15 * s - .245 * c, .085] }); });
+    for (const [x, z, r, y0, y1] of POSTS) L.push({ cap: [x, y0 + r, z, x, Math.max(y0 + r, y1 - r), z, r] });
+    L.push({ cap: [DESK[0], TABLE.y + .02, DESK[1], DESK[0], TABLE.y + .05, DESK[1], .09] }, { cap: [DESK[0] - .10, 1.12, DESK[1] - .06, DESK[0] + .20, 1.22, DESK[1] + .20, .05] }, { cap: [DESK[0], .84, DESK[1], DESK[0] - .10, 1.12, DESK[1] - .06, .02] }); // the desk lamp: foot, arms, shade
+    box(-1.30, -.60, .1, .25, .33, TABLE.y, .845); if (room.active) for (const f of room.active.foot) box(f.x, f.z, f.ry, f.w, f.d, f.y0, f.y1); return L;
+  };
   /** Keeps a camera position in open air: inside the vault, outside the furniture. Smooth, so an easing move stays an easing move. */
   const inside = (p, pad = .30) => {
     p.z = clamp(p.z, Z0 + pad + .1, Z1 - pad - .1); const wx = VW - .17 - pad; p.x = clamp(p.x, -wx, wx); p.y = clamp(p.y, .16, SP + (RISE - .22 - pad) * Math.sqrt(Math.max(0, 1 - (p.x / VW) ** 2)));
@@ -634,7 +697,7 @@ export function buildBunker(ctx) {
 
   const down = new THREE.Vector3(); let nudge = 0, push = 0; const five = { pos: new THREE.Vector3(DOOR.x, 2.55, Z1 - .35), color: new THREE.Color(PAL.lamp), day: new THREE.Color(mix(PAL.white, PAL.lamp, .30)), cream: new THREE.Color(PAL.cream) };
   return {
-    group, origin: ORIGIN, material: mat, marks, displays: room.displays, door, light, solids, inside, low: !!ctx.low,
+    group, origin: ORIGIN, material: mat, marks, displays: room.displays, door, light, solids, inside, bodies, free, resolve, low: !!ctx.low,
     show(on) { group.visible = on; if (!on) { light.reset(); nudge = push = 0; for (const d of Object.values(room.displays)) d.hide(); } },
     /** A draught through the room, or a blow on the table: the lamps answer. 1 = the door, 4 = something heavy. They take a moment to gather swing. */
     stir(k = 1) { push = Math.max(push, k); },

@@ -106,7 +106,7 @@ const SIZE = { // [cell w, cell h] in atlas pixels, 8 of them bleed on each side
   pano: [2048, 900],    // 230
   strip: [1365, 540],   // 257
   // Smaller cells, same shapes, for fillers that may be a little softer.
-  panoM: [1358, 600], heroM: [907, 600], smallM: [620, 600], smallS: [472, 457], heroN: [1024, 675], wideS: [800, 428], stripS: [778, 308],
+  panoM: [1358, 600], heroM: [907, 600], smallM: [620, 600], smallS: [472, 457], heroN: [1024, 675], wideS: [800, 428], stripS: [778, 308], stripN: [1024, 405],
 };
 const ART = {
   // --- tall, 66 wide. Loses top and bottom eighth on the squarer signs. ------------------------
@@ -350,22 +350,37 @@ const ART = {
   putSquare: { size: 'square', pic: 'put-square', tint: 0x3fd09a, spare: 'gaze', keep: [.5, .1] }, putStrip: { size: 'strip', pic: 'put-strip', tint: 0xf0a52a, spare: 'broadway' },
   slavinkTall: { size: 'tall', pic: 'slavink-tall', tint: 0xe0604a, spare: 'dancer', keep: [.5, .45] },
   stekoSquare: { size: 'square', pic: 'steko-square', tint: 0x9fc0f0, spare: 'boxer', keep: [.5, .4] }, stekoHero: { size: 'heroN', pic: 'steko-hero', tint: 0x9fc0f0, spare: 'runner' },
+  // The second look of every brand.
+  bakkerHero: { size: 'heroN', pic: 'bakker-hero', tint: 0xe08a50, spare: 'faces', keep: [.3, .4] }, allowedSquare: { size: 'square', pic: 'allowed-square', tint: 0xe8cf9e, spare: 'gaze', keep: [.6, .5] },
+  flipperWide: { size: 'wide', pic: 'flipper-wide', tint: 0x4f9c9c, spare: 'crossing', keep: [.55, .1] }, mosterdTall: { size: 'tall', pic: 'mosterd-tall', tint: 0xf0ad17, spare: 'sax', keep: [.5, .9] },
+  stroopTall: { size: 'tall', pic: 'stroop-tall', tint: 0xe8703a, spare: 'noir', keep: [.5, .85] }, dingHero: { size: 'heroN', pic: 'ding-hero', tint: 0xffb84a, spare: 'runner', keep: [.3, .4] },
+  martTall: { size: 'tall', pic: 'mart-tall', tint: 0x6a72d0, spare: 'dancer', keep: [.5, .35] }, beauSquare: { size: 'square', pic: 'beau-square', tint: 0xff6a6a, spare: 'boxer', keep: [.5, .8] },
+  putTall: { size: 'tall', pic: 'put-tall', tint: 0x3fd09a, spare: 'singer', keep: [.5, .25] }, slavinkHero: { size: 'heroN', pic: 'slavink-hero', tint: 0xe0604a, spare: 'faces' },
+  stekoTall: { size: 'tall', pic: 'steko-tall', tint: 0x9fc0f0, spare: 'noir', keep: [.5, .4] },
+  // Stay Connected calls abroad, and the other taxi company.
+  stayDust: { size: 'wide', pic: 'stay-dust', tint: 0x3f8fe0, spare: 'piano', keep: [.3, .3] }, stayHello: { size: 'square', pic: 'stay-hello', tint: 0xff8a50, spare: 'gaze' },
+  stayTwee: { size: 'tall', pic: 'stay-twee', tint: 0x47a5ff, spare: 'sax', keep: [.5, .6] }, stayLine: { size: 'heroN', pic: 'stay-line', tint: 0xd8603a, spare: 'runner', keep: [0, 1] },
+  laxiWide: { size: 'wide', pic: 'laxi-wide', tint: 0xff7a3a, spare: 'shades', keep: [.5, .7] }, laxiTall: { size: 'tall', pic: 'laxi-tall', tint: 0x5a66c0, spare: 'dancer', keep: [.5, 1] },
+  laxiSquare: { size: 'square', pic: 'laxi-square', tint: 0x2fa0b0, spare: 'boxer', keep: [1, .2] }, laxiStrip: { size: 'stripN', pic: 'laxi-strip', tint: 0xf0ad40, spare: 'broadway', keep: [.3, .95] },
 };
 
-// Two atlas pages of 4096 units each. Cells keep an 8 unit bleed that the artwork paints over. An array inside a row is a stack.
-const SHEET = 4096, BLEED = 8;
+// The atlas pages, square, as many units a side as SHEETS says; the shader has one texture for each. Cells keep an 8 unit
+// bleed that the artwork paints over. An array inside a row is a stack.
+const SHEETS = [4096, 4096, 4096, 2048], BLEED = 8;
 const PAGES = [
   [['bakkerTall', 'allowedTall', 'flipperTall', 'stayTall'], ['dingTall', 'beauTall', 'slavinkTall', ['stekoHero', 'crossing', 'curtain']], ['staySquare', 'mosterdSquare', 'stekoSquare', 'putSquare']], // 1536 + 1536 + 1024
   [['bakkerPano', 'allowedPano'], ['flipperHero', 'stroopHero', 'flipperSmall', 'mosterdSmall'], ['dingPano', 'beauHero', 'martSmall'], // 900 + 900 + 900
     ['mosterdStrip', 'newyork', 'putStrip'], ['stayWide', 'stroopWide', 'martWide', 'shades'], ['broadway']], // + 540 + 548 + 308
+  [['mosterdTall', 'stroopTall', 'martTall', 'putTall'], ['stekoTall', 'stayTwee', 'laxiTall', ['bakkerHero', 'dingHero']], ['allowedSquare', 'beauSquare', 'stayHello', 'laxiSquare']], // 1536 + 1536 + 1024
+  [['slavinkHero', 'stayLine'], ['flipperWide', 'stayDust'], ['laxiWide', 'laxiStrip']], // 675 + 548 + 548 of 2048
 ];
 const FX = ['', 'rays', 'rings', 'stripes', 'slats', 'dots'], INKS = [];
 const inkId = (c) => { const i = INKS.indexOf(c); return i < 0 ? INKS.push(c) - 1 : i; }; // the shader has room for 16 pattern colours
 
 function drawAtlas(low) {
   return PAGES.map((rows, page) => {
-    const size = low ? SHEET / 2 : SHEET, cv = document.createElement('canvas'); cv.width = cv.height = size;
-    const g = cv.getContext('2d'); g.scale(size / SHEET, size / SHEET); g.imageSmoothingQuality = 'high'; g.fillStyle = css('ink'); g.fillRect(0, 0, SHEET, SHEET);
+    const S = SHEETS[page], size = low ? S / 2 : S, cv = document.createElement('canvas'); cv.width = cv.height = size;
+    const g = cv.getContext('2d'); g.scale(size / S, size / S); g.imageSmoothingQuality = 'high'; g.fillStyle = css('ink'); g.fillRect(0, 0, S, S);
     const paper = new Paper(g); let y = 0;
     for (const row of rows) {
       let x = 0, tall = 0;
@@ -380,9 +395,9 @@ function drawAtlas(low) {
             g.drawImage(img, -BLEED, -BLEED, w, h); g.drawImage(img, (iw - dw) / 2, (ih - dh) / 2, dw, dh);
           } else { g.scale(ih / 100, ih / 100); src.draw(paper); }
           g.restore();
-          a.x = x + BLEED; a.y = top + BLEED; a.w = iw; a.h = ih; a.page = page; a.rgb = new THREE.Color(TONE[src.tint] ?? src.tint);
+          a.x = x + BLEED; a.y = top + BLEED; a.w = iw; a.h = ih; a.page = page; a.sheet = S; a.rgb = new THREE.Color(TONE[src.tint] ?? src.tint);
           const [kind, fx, fy, c0, c1] = src.fx || ['', 50, 50, 'red', 'red'];
-          a.kind = FX.indexOf(kind); a.cx = (a.x + fx * ih / 100) / SHEET; a.cy = 1 - (a.y + fy * ih / 100) / SHEET; a.duo = inkId(c0) * 16 + inkId(c1); a.k = SHEET / ih;
+          a.kind = FX.indexOf(kind); a.cx = (a.x + fx * ih / 100) / S; a.cy = 1 - (a.y + fy * ih / 100) / S; a.duo = inkId(c0) * 16 + inkId(c1); a.k = S / ih;
           top += h; wide = Math.max(wide, w);
         }
         x += wide; tall = Math.max(tall, top - y);
@@ -404,39 +419,39 @@ function drawAtlas(low) {
 const HOLD = 12;
 const SHOW = {
   // South: 42nd to 44th Street.
-  'ts3:0': { list: ['bakkerTall', 'flipperTall', 'allowedTall', 'dingTall'], off: 0, wipe: [0, 0, -1], band: 'cream' },
-  drum: { list: ['stayTall', 'allowedTall', 'stayTall', 'flipperTall'], off: .9, wipe: [0, 1, 0], band: 'cream' },
-  'ts4:0': { list: ['allowedPano', 'bakkerPano', 'dingPano', 'bakkerPano'], off: 1.5, wipe: [1, 1, 0], band: 'red' },
-  'ts3:1': { list: ['martWide', 'stayWide'], off: .5, wipe: [3, 1, 0], band: 'cab' },
-  'onets:0': { list: ['martSmall', 'putSquare'], off: 0, wipe: [0, 0, 1], band: 'cream' },
-  'onets:1': { list: ['slavinkTall', 'dingTall'], off: .5, wipe: [0, 1, 0], band: 'cab' },
-  'onets:2': { list: ['beauTall', 'slavinkTall'], off: 1, wipe: [1, 0, 1], band: 'cream' },
-  'onets:3': { list: ['flipperTall', 'beauTall'], off: 1.5, wipe: [0, -.6, .8], band: 'red' },
-  'onets:5': { list: ['dingTall', 'stayTall'], off: .7, wipe: [3, 0, 1], band: 'cream' },
-  'onets:6': { list: ['allowedTall', 'flipperTall'], off: 1.2, wipe: [0, 0, 1], band: 'cab' },
-  'b1500:0': { list: ['putSquare', 'stekoSquare'], off: 1.8, wipe: [3, 0, 1], band: 'cab' },
-  'b1500:2': { list: ['shades', 'martWide'], off: .3, wipe: [2, 0, 1], band: 'cream' },
+  'ts3:0': { list: ['bakkerTall', 'laxiTall', 'allowedTall', 'stayTwee'], off: 0, wipe: [0, 0, -1], band: 'cream' },
+  drum: { list: ['stayTall', 'flipperTall', 'laxiTall', 'stekoTall'], off: .9, wipe: [0, 1, 0], band: 'cream' },
+  'ts4:0': { list: ['allowedPano', 'bakkerPano', 'dingPano', 'laxiStrip'], off: 1.5, wipe: [1, 1, 0], band: 'red' },
+  'ts3:1': { list: ['martWide', 'stayDust', 'stroopWide', 'flipperWide'], off: .5, wipe: [3, 1, 0], band: 'cab' },
+  'onets:0': { list: ['martSmall', 'putSquare', 'stekoSquare', 'mosterdSmall'], off: 0, wipe: [0, 0, 1], band: 'cream' },
+  'onets:1': { list: ['slavinkTall', 'dingTall', 'putTall', 'beauTall'], off: .5, wipe: [0, 1, 0], band: 'cab' },
+  'onets:2': { list: ['beauTall', 'stroopTall', 'slavinkTall', 'martTall'], off: 1, wipe: [1, 0, 1], band: 'cream' },
+  'onets:3': { list: ['flipperTall', 'stekoTall', 'bakkerTall', 'putTall'], off: 1.5, wipe: [0, -.6, .8], band: 'red' },
+  'onets:5': { list: ['dingTall', 'laxiTall', 'stayTall', 'flipperTall'], off: .7, wipe: [3, 0, 1], band: 'cream' },
+  'onets:6': { list: ['allowedTall', 'martTall', 'flipperTall', 'laxiTall'], off: 1.2, wipe: [0, 0, 1], band: 'cab' },
+  'b1500:0': { list: ['laxiSquare', 'stekoSquare', 'putSquare', 'allowedSquare'], off: 1.8, wipe: [3, 0, 1], band: 'cab' },
+  'b1500:2': { list: ['dingHero', 'stayLine', 'slavinkHero', 'bakkerHero'], off: .3, wipe: [2, 0, 1], band: 'cream' },
   // Middle: 44th to 46th Street.
-  'marriott:0': { list: ['bakkerPano', 'dingPano', 'allowedPano', 'dingPano'], off: 4, wipe: [0, 1, 0], band: 'cab' },
+  'marriott:0': { list: ['bakkerPano', 'laxiStrip', 'allowedPano', 'dingPano'], off: 4, wipe: [0, 1, 0], band: 'cab' },
   'astor:0': { list: ['newyork', 'broadway'], off: 4.6, wipe: [3, -1, 0], band: 'cream' },
-  'astor:2': { list: ['shades', 'martWide', 'stroopWide', 'martWide'], off: 5.2, wipe: [0, 1, 0], band: 'red' },
-  'bowtie:0': { list: ['mosterdSquare', 'putSquare', 'mosterdSmall', 'putSquare'], off: 5.6, wipe: [0, .8, .6], band: 'ink' },
-  'b1540:0': { list: ['dingTall', 'bakkerTall', 'slavinkTall', 'bakkerTall'], off: 4.3, wipe: [0, 0, 1], band: 'ink' },
-  'b1540:1': { list: ['stroopWide', 'crossing', 'martWide', 'shades'], off: 4.9, wipe: [1, 1, 0], band: 'cream' },
+  'astor:2': { list: ['shades', 'martWide', 'stroopWide', 'laxiWide'], off: 5.2, wipe: [0, 1, 0], band: 'red' },
+  'bowtie:0': { list: ['mosterdSquare', 'putSquare', 'laxiSquare', 'beauSquare'], off: 5.6, wipe: [0, .8, .6], band: 'ink' },
+  'b1540:0': { list: ['dingTall', 'stroopTall', 'bakkerTall', 'martTall'], off: 4.3, wipe: [0, 0, 1], band: 'ink' },
+  'b1540:1': { list: ['flipperWide', 'dingHero', 'stayDust', 'crossing'], off: 4.9, wipe: [1, 1, 0], band: 'cream' },
   // North: 46th to 48th Street.
-  'w46b:0': { list: ['slavinkTall', 'beauTall', 'slavinkTall', 'bakkerTall'], off: 5.4, wipe: [0, .6, .8], band: 'red' },
-  'palace:0': { list: ['stekoSquare', 'mosterdSmall', 'stekoSquare', 'mosterdSquare'], off: 6, wipe: [2, 0, 1], band: 'cream' },
-  'ms1585:3': { list: ['mosterdSquare', 'putSquare', 'mosterdSmall', 'putSquare'], off: 6.4, wipe: [1, 0, 1], band: 'cream' },
-  'ts2:0': { list: ['dingTall', 'putSquare'], off: 5.8, wipe: [1, 0, 1], band: 'cream' },
-  'ts2:1': { list: ['putSquare', 'staySquare'], off: 6.3, wipe: [0, 0, -1], band: 'red' },
-  'ts2:3': { list: ['flipperSmall', 'stekoSquare'], off: 6.8, wipe: [0, 1, 0], band: 'cream' },
-  'e47:1': { list: ['curtain', 'shades'], off: 5.6, wipe: [0, -1, 0], band: 'red' },
-  'e47:3': { list: ['crossing', 'martWide'], off: 6.6, wipe: [0, 1, 0], band: 'cab' },
+  'w46b:0': { list: ['slavinkTall', 'beauTall', 'stroopTall', 'flipperTall'], off: 5.4, wipe: [0, .6, .8], band: 'red' },
+  'palace:0': { list: ['stekoSquare', 'allowedSquare', 'mosterdSquare', 'staySquare'], off: 6, wipe: [2, 0, 1], band: 'cream' },
+  'ms1585:3': { list: ['putSquare', 'mosterdSquare', 'beauSquare', 'laxiSquare'], off: 6.4, wipe: [1, 0, 1], band: 'cream' },
+  'ts2:0': { list: ['dingTall', 'putTall', 'allowedSquare', 'stekoSquare'], off: 5.8, wipe: [1, 0, 1], band: 'cream' },
+  'ts2:1': { list: ['beauSquare', 'staySquare', 'laxiSquare', 'putSquare'], off: 6.3, wipe: [0, 0, -1], band: 'red' },
+  'ts2:3': { list: ['flipperSmall', 'stekoSquare', 'mosterdSmall', 'allowedSquare'], off: 6.8, wipe: [0, 1, 0], band: 'cream' },
+  'e47:1': { list: ['stayLine', 'bakkerHero', 'curtain', 'slavinkHero'], off: 5.6, wipe: [0, -1, 0], band: 'red' },
+  'e47:3': { list: ['crossing', 'martWide', 'stayDust', 'dingHero'], off: 6.6, wipe: [0, 1, 0], band: 'cab' },
 };
 const BOARD = {
-  'ts3:2': 'beauHero', 'ts4:1': 'mosterdStrip', 'onets:4': 'slavinkTall', 'onets:11': 'mosterdSquare', 'onets:12': 'martSmall', 'onets:13': 'bakkerTall', 'onets:14': 'beauTall',
-  'paramount:0': 'putStrip', 'paramount:1': 'newyork', 'b1500:1': 'stroopWide', 'b1500:3': 'crossing', 'astor:1': 'stayWide', 'bowtie:1': 'flipperHero',
-  'marriott:1': 'stekoSquare', 'marriott:2': 'martSmall', 'b1540:2': 'curtain', 'b1540:3': 'stekoHero', 'w46a:0': 'staySquare', 'w46c:0': 'mosterdSmall', 'palace:1': 'newyork', 'e47:0': 'flipperSmall', 'e47:2': 'stroopHero', 'ts2:2': 'martSmall',
+  'ts3:2': 'beauHero', 'ts4:1': 'mosterdStrip', 'onets:4': 'mosterdTall', 'onets:11': 'mosterdSquare', 'onets:12': 'stekoSquare', 'onets:13': 'bakkerTall', 'onets:14': 'beauTall',
+  'paramount:0': 'laxiWide', 'paramount:1': 'putStrip', 'b1500:1': 'stroopWide', 'b1500:3': 'flipperWide', 'astor:1': 'stayWide', 'bowtie:1': 'flipperHero',
+  'marriott:1': 'stekoSquare', 'marriott:2': 'martSmall', 'b1540:2': 'curtain', 'b1540:3': 'stekoHero', 'w46a:0': 'stayHello', 'w46c:0': 'allowedSquare', 'palace:1': 'laxiStrip', 'e47:0': 'flipperSmall', 'e47:2': 'stroopHero', 'ts2:2': 'martSmall',
 };
 // Painted cabinets; everything not named stays soot. Neon needs a dark frame, bulbs want a bold one.
 const FRAMES = {
@@ -457,7 +472,7 @@ function crop(out, o, art, aspect, age, still) {
   const A = art.w / art.h, [kx, ky] = art.keep || [.5, .5], z = art.pic ? (still ? [1, 1] : [1, .988]) : still ? [.985, .985] : art.zoom || [.98, .93], pan = (!still && art.pan) || [0, 0];
   const s = z[0] + (z[1] - z[0]) * age, fw = (aspect < A ? aspect / A : 1) * s, fh = (aspect > A ? A / aspect : 1) * s;
   const x = (1 - fw) * (kx + (age - .5) * pan[0] * .5), y = (1 - fh) * (ky + (age - .5) * pan[1] * .5);
-  out[o] = (art.x + x * art.w) / SHEET; out[o + 1] = 1 - (art.y + (y + fh) * art.h) / SHEET; out[o + 2] = fw * art.w / SHEET; out[o + 3] = fh * art.h / SHEET;
+  const S = art.sheet; out[o] = (art.x + x * art.w) / S; out[o + 1] = 1 - (art.y + (y + fh) * art.h) / S; out[o + 2] = fw * art.w / S; out[o + 3] = fh * art.h / S;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -484,7 +499,7 @@ function frame(a, b) {
 // 0 rect of the sheet up now, 1 rect of the next, 2 wipe, 3 pattern now/next + colours now/next, 4 pattern centres, 5 pages + scales, 6 size in metres + bulbs.
 const COLS = 7;
 const artMaterial = (atlas, table, phase, chase) => new THREE.ShaderMaterial({
-  uniforms: { ...U, uArt0: { value: atlas[0] }, uArt1: { value: atlas[1] }, uSign: { value: table }, uInk: { value: INKS.map((c) => new THREE.Color(TONE[c])) }, uPh: phase, uChase: chase },
+  uniforms: { ...U, uArt0: { value: atlas[0] }, uArt1: { value: atlas[1] }, uArt2: { value: atlas[2] }, uArt3: { value: atlas[3] }, uSign: { value: table }, uInk: { value: INKS.map((c) => new THREE.Color(TONE[c])) }, uPh: phase, uChase: chase },
   vertexShader: `
 uniform highp sampler2D uSign;
 attribute vec2 aM; attribute vec3 aS; attribute vec3 aBand;
@@ -496,7 +511,7 @@ void main(){
   vec4 w=modelMatrix*vec4(position,1.); vWp=w.xyz; gl_Position=projectionMatrix*viewMatrix*w;
 }`,
   fragmentShader: `
-uniform sampler2D uArt0; uniform sampler2D uArt1; uniform vec3 uInk[${INKS.length}]; uniform vec4 uPh; uniform float uChase;
+uniform sampler2D uArt0; uniform sampler2D uArt1; uniform sampler2D uArt2; uniform sampler2D uArt3; uniform vec3 uInk[${INKS.length}]; uniform vec4 uPh; uniform float uChase;
 varying vec4 vPos; varying vec4 vAB; varying vec4 vW; varying vec4 vE; varying vec4 vC; varying vec4 vP; varying vec3 vD; varying vec2 vG; varying vec3 vBand; varying vec3 vWp; varying vec3 vN;
 ${GLSL_COMMON}
 // The moving pattern behind a sheet. d is measured from its centre in sheet heights; uPh = turn, spread, drift (all 0..1).
@@ -512,7 +527,7 @@ vec3 pattern(float fx, float duo, vec2 d, float px, float live){
   w=clamp(w*2.,.002,1.); float tri=abs(fract(v)-.5)*2.; return mix(a,b,mix(smoothstep(duty-w,duty+w,tri),smoothstep(0.,1.,tri),.7)); } // soft falls of light, not flat stripes
 vec3 sheet(vec2 uv, float page, float fx, float duo, vec2 centre, float k, float live){
   vec2 dx=dFdx(uv), dy=dFdy(uv); vec4 t;
-  if(page<.5) t=textureGrad(uArt0,uv,dx,dy); else t=textureGrad(uArt1,uv,dx,dy);
+  if(page<.5) t=textureGrad(uArt0,uv,dx,dy); else if(page<1.5) t=textureGrad(uArt1,uv,dx,dy); else if(page<2.5) t=textureGrad(uArt2,uv,dx,dy); else t=textureGrad(uArt3,uv,dx,dy);
   if(fx<.5||t.a>.997) return t.rgb;
   return t.rgb+pattern(fx,duo,(uv-centre)*k,(length(dx)+length(dy))*k*.5,live)*(1.-t.a); }
 void main(){

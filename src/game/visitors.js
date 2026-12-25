@@ -17,6 +17,9 @@ import { rng } from '../kit.js';
 import { AVE, AVE_GO, BOUNDS, BUILDINGS, CYCLE, LANES, STREETS, TKTS, WALK, crossZ, eastLine, groundY, westLine } from '../layout.js';
 import { footCrossings } from '../city/ground.js';
 import { TRASH } from '../city/trash.js';
+import { DELIVERIES } from '../city/deliveries.js';
+import { gust } from '../city/wind.js';
+import { GROUPS } from '../paths.js';
 import { RACCOONS } from '../raccoon.js';
 import { REAPERS } from '../reaper.js';
 
@@ -35,9 +38,12 @@ const RC = RACCOONS.raccoonA.clips, RP = REAPERS.reaperA.clips;
 const gait = (C, clip, pose) => ({ clip, pose, stride: C[clip].travel, v: C[clip].travel / C[clip].dur });
 const GAIT = { rc: { walk: gait(RC, 'walk', 'up'), sneak: gait(RC, 'sneak', 'up'), prowl: gait(RC, 'prowl', 'four'), scurry: gait(RC, 'scurry', 'four'), carry: gait(RC, 'carry', 'loot') }, rp: { walk: gait(RP, 'walk', 'up'), march: gait(RP, 'march', 'sho') } };
 // Attitude each loop belongs to. up: standing; four: on all fours; rim: hanging in a bin; bin: looking out of it; hid: down inside; loot: hugging a bag; sho: scythe on the shoulder.
-const POSE = { rc: { stand4: 'four', hiss: 'four', chaseTail: 'four', sit: 'sit', sleep: 'sleep', peek: 'bin', rummage: 'rim', carry: 'loot' }, rp: { carry: 'sho' } };
+const POSE = { rc: { stand4: 'four', hiss: 'four', chaseTail: 'four', sit: 'sit', sleep: 'sleep', peek: 'bin', rummage: 'rim', rummageB: 'rim', carry: 'loot' }, rp: { carry: 'sho' } };
 const IDLE = { rc: { up: 'stand', four: 'stand4', sit: 'sit', sleep: 'sleep', bin: 'peek', rim: 'rummage', loot: 'carry' }, rp: { up: 'stand', sho: 'carry' } };
 const PACE = { rc: { up: 'walk', four: 'prowl', loot: 'carry' }, rp: { up: 'walk', sho: 'march' } };
+// Other takes of the same thing. A pen never writes the same one twice in a row.
+const TAKES = { rc: { rummage: ['rummage', 'rummageB'], scratchEar: ['scratchEar', 'scratchBelly'] }, rp: { turnHead: ['turnHead', 'turnHeadL'] } };
+const HELD = new Set(['beckon', 'tapStaff', 'loom', 'wave', 'pose', 'dance', 'laugh', 'shiver', 'leanStaff', 'doze']); // the Reaper's loops in a pose of their own: slow fades in and out
 const SINK = .28; // hidden raccoons sit this much lower than the clip has them, so no ear shows above the rubbish
 
 const _a = { x: 0, z: 0 }, _b = { x: 0, z: 0 };
@@ -91,7 +97,7 @@ class Track {
 class Pen {
   constructor(kind, s, r, k = 1, size = 1) {
     this.kind = kind; this.C = kind === 'rc' ? RC : RP; this.r = r; this.k = k; this.size = size; this.tr = new Track(); this.t = 0; this.x = s.x; this.z = s.z; this.y = s.y ?? footY(s.x, s.z); this.yaw = s.yaw || 0; this.pose = s.pose || 'up';
-    this.foot = s.foot || null; this.rs = s.rs || null; this.binY = s.binY ?? this.y; this.sp = null; this.done = false; if (s.clip) this.tr.pre = { clip: s.clip, ph: s.phase };
+    this.foot = s.foot || null; this.rs = s.rs || null; this.binY = s.binY ?? this.y; this.sp = null; this.done = false; this.was = {}; if (s.clip) this.tr.pre = { clip: s.clip, ph: s.phase };
   }
   get last() { return this.tr.q[this.tr.q.length - 1]; }
   add(clip, T, o) {
@@ -99,12 +105,18 @@ class Pen {
       t: this.t, T, clip, dur: c.dur / this.k, once: !!c.once, ph: 0, ex: 0, fade: .3, x0: this.x, y0: this.y, z0: this.z, x1: this.x, y1: this.y, z1: this.z, w0: this.yaw, dw: 0, tw: T, mv: 0, hop: 0,
       way: null, turn: 0, fix: false, rev: false, stride: 1, v: 0, A: 0, D: 0, pose: this.pose, foot: this.foot, rs: this.rs, binY: this.binY, safe: false, cross: false, hold: false, ...o,
     };
-    if (p && p.clip === clip && !g.once) { g.ph = phaseAt(p, p.T); g.fade = 0; }
+    if (p && p.clip === clip && !g.once) { g.ph = phaseAt(p, p.T); g.fade = 0; } else g.fade = this.soft(g.fade);
     g.fade = Math.min(g.fade, T * .9); this.tr.q.push(g); this.t += T; this.tr.T = this.t; this.x = g.x1; this.y = g.y1; this.z = g.z1; this.yaw = g.w0 + g.dw; return this;
   }
-  once(clip) { if (this.pose !== 'up') this.be('up'); return this.add(clip, this.C[clip].dur / this.k, { fade: .22 }); }
-  step(clip) { return this.add(clip, this.C[clip].dur / this.k, { fade: .2 }); }
+  once(clip) { if (!this.C[clip]) return this; if (this.pose !== 'up') this.be('up'); return this.add(clip, this.C[clip].dur / this.k, { fade: this.soft(.22) }); }
+  step(clip) { return this.add(clip, this.C[clip].dur / this.k, { fade: this.soft(.2) }); }
+  /** One of the things he does down on all fours, and stays there. */
+  fours(clip) { if (!this.C[clip]) return this; this.be('four'); return this.step(clip); }
+  soft(f) { const p = this.last || this.tr.pre; return this.kind === 'rp' && p && HELD.has(p.clip) ? Math.max(f, .42) : f; }
+  take(clip) { const F = TAKES[this.kind][clip]; if (!F) return clip; const L = F.filter((c) => this.C[c] && c !== this.was[clip]), c = L.length ? L[Math.floor(this.r() * L.length)] : clip; return (this.was[clip] = c); }
   loop(clip, T) {
+    if (!this.C[clip]) clip = IDLE[this.kind][this.pose] || 'stand';
+    if (TAKES[this.kind][clip]) { if (this.kind === 'rc') while (T > 7.5) { const a = 3.4 + this.r() * 2.6; this.loop(clip, a); T -= a; } clip = this.take(clip); }
     this.be(POSE[this.kind][clip] || 'up'); if (clip === 'chaseTail') { const d = this.C[clip].dur / this.k; T = Math.max(1, Math.round(T / d)) * d; }
     return this.add(clip, T, { safe: true, fade: this.kind === 'rp' ? .45 : .32 });
   }
@@ -123,7 +135,7 @@ class Pen {
       if (a === 'four') return this.step('toUpright'); if (a === 'sit') return this.step('standUp'); if (a === 'sho') return this.step('shoulderDown');
       if (a === 'loot') return this.add('eat', 1.6, { fade: .5 });
       if (a === 'rim') { const f = this.foot; return this.add('stand', .75, { fade: .5, x1: f.x, y1: footY(f.x, f.z), z1: f.z, mv: .5 }); }
-      const s = this.size * RC.climbOut.travel; this.step('climbOut'); this.x += Math.sin(this.yaw) * s; this.z += Math.cos(this.yaw) * s; this.y = footY(this.x, this.z); return this.add('stand', .6, { fade: 0 }); // out of the bin
+      const s = this.size * RC.climbOut.travel; this.step('climbOut'); this.x += Math.sin(this.yaw) * s; this.z += Math.cos(this.yaw) * s; this.y = footY(this.x, this.z); this.add('stand', .6, { fade: 0 }); return this.r() < .5 ? this.once('shake') : this; // out of the bin, and the crumbs out of the fur
     }
     if (p === 'rim') { const s = this.rs; if (!s) return this; this.foot = { x: this.x, z: this.z }; this.pose = p; return this.add('rummage', .9, { fade: .55, x1: s.x, y1: s.y, z1: s.z, mv: .55, hop: .05 }); }
     this.pose = p; if (p === 'four') return this.step('toFours'); if (p === 'sit') return this.step('sitDown'); if (p === 'sho') return this.step('shoulderUp'); if (p === 'loot') return this.step('steal'); this.pose = a; return this;
@@ -149,7 +161,8 @@ class Pen {
     const r = this.r, up = this.pose === 'up'; if (this.pose === 'hid') return this.hid(T);
     while (T > .05) {
       let a = Math.min(T, 2.6 + r() * 2.8); if (T - a < 1.2) a = T; const was = this.last && this.last.clip, u = r();
-      let c = IDLE[this.kind][this.pose]; if (up && this.kind === 'rc') c = u < .45 ? 'look' : u < .58 && a > 2 ? 'scratchEar' : 'stand'; else if (up) c = u < .3 && a > 4 ? 'turnHead' : 'stand'; if (up && c === was) c = c === 'stand' ? (this.kind === 'rc' ? 'look' : 'turnHead') : 'stand';
+      let c = IDLE[this.kind][this.pose]; const y = up && u > .90 ? (this.kind === 'rc' ? 'yawn' : 'nod') : null, q = y && this.C[y] ? this.C[y].dur / this.k : 0; if (q && was !== y && T > q + 1.2) { this.once(y); T -= q; continue; }
+      if (up && this.kind === 'rc') c = u < .45 ? 'look' : u < .58 && a > 2 ? 'scratchEar' : 'stand'; else if (up) c = u < .3 && a > 4 ? 'turnHead' : u < .42 && a > 3 && this.C.leanStaff ? 'leanStaff' : 'stand'; if (up && c === was) c = c === 'stand' ? (this.kind === 'rc' ? 'look' : 'turnHead') : 'stand';
       this.loop(c, a); T -= a;
     } return this;
   }
@@ -158,12 +171,8 @@ class Pen {
 
 // ═════════════════════════════════════════════ FINDING THE WAY ═════════════════════════════════════════════
 const GX = -66, GZ = -238, GW = 146, GH = 490;
-// Groups who stand about (paths.js), copied as trash.js does: [x, z, clear radius].
-const STANDERS = [
-  [-26.6, -124.2, 1.5], [-22.4, -123.7, 1], [-18.6, -124.3, 1.5], [-17.4, -57, 1.5], [-17.7, -64.2, 1.2], [-15.7, -49.5, 1.1], [-18.4, -67.2, 1.5], [16.2, 62.5, 1.8], [15.2, 54.5, 1.1], [17.8, 67.4, 1.1],
-  [14.6, 47.5, 1.1], [27.6, 102, 1.5], [30.2, 112, 1], [33.3, 124, 1.8], [37.5, 140, 1], [17.6, 149.8, 1.5], [23.4, 149.6, 1.8], [27.3, 149.8, 1], [39, 190, 1.1], [42.2, 206, 1.1], [50, 190, 1.5], [15, 186, 1],
-  [15, 204, .7], [-34.2, -118, 1], [-53, -200, 1], [14.15, -24, 1.1], [14.15, -52, 1.6], [14.15, -97, 1.1], [-14.35, 31, 1.1], [14.15, -132, .7],
-];
+// Groups who stand about (paths.js): [x, z, clear radius].
+const STANDERS = GROUPS.map(([x, z, n]) => [x, z, n === 1 ? .7 : n === 2 ? 1.1 : n === 3 ? 1.5 : 1.8]);
 const EDGES = Object.values(BUILDINGS).map(({ poly }) => poly.map((a, i) => { const b = poly[(i + 1) % poly.length], l = dist(a[0], a[1], b[0], b[1]); return [a[0], a[1], -(b[1] - a[1]) / l, (b[0] - a[0]) / l]; }));
 /** Is there a building between the two points? */
 function walled(ax, az, bx, bz) {
@@ -308,7 +317,7 @@ class Scene {
 
 // need: climb = a bin to sit in, food = something to dig in. min, max: how many take part.
 const SCRIPTS = [
-  { id: 'late snack', min: 1, max: 1, need: 'food', play(S) { const p = S.in(); S.to(p); p.wait(S.n(1.5, 4)); S.forage(p, S.n(8, 17)); if (S.odds(.5)) { p.be('up'); p.loop('alert', S.n(1.5, 3)); p.turnTo(p.sp.yaw); S.forage(p, S.n(5, 9)); } S.to(p); p.loop('eat', S.n(5, 10)).loop('washHands', S.n(3, 6)); S.out(p, S.one('walk', 'prowl', 'scurry')); } },
+  { id: 'late snack', min: 1, max: 1, need: 'food', play(S) { const p = S.in(); S.to(p); p.wait(S.n(1.5, 4)); S.forage(p, S.n(8, 17)); if (S.odds(.5)) { p.be('up'); p.loop('alert', S.n(1.5, 3)); p.turnTo(p.sp.yaw); S.forage(p, S.n(5, 9)); } S.to(p); p.loop('eat', S.n(5, 10)).loop('washHands', S.n(3, 6)); if (S.odds(.4)) p.once('yawn'); else if (S.odds(.35)) p.fours('stretch'); S.out(p, S.one('walk', 'prowl', 'scurry')); } },
   { id: 'peekaboo', min: 1, max: 1, need: 'climb', play(S) { const p = S.in('bin'), k = 2 + Math.floor(S.r() * 3); for (let i = 0; i < k; i++) { p.hid(S.n(3, 11)).be('bin').loop('peek', S.n(3, 8)); if (i < k - 1) p.be('hid'); } S.to(p, 'stand', 'walk'); p.loop('scratchEar', S.n(2, 4)); if (S.odds(.6)) p.once('shrug'); if (S.odds(.4)) { S.hideIn(p); p.hid(1); p.done = true; } else S.out(p, S.one('walk', 'prowl')); } },
   { id: 'lookout', min: 2, max: 3, need: 'food', play(S) {
     const [w, a, b] = S.troop(); w.loop('look', S.n(3, 5)); a.until(w.t); S.forage(a, S.n(10, 18)); if (b) S.forage(b, S.n(8, 16)); while (w.t < a.t - 6) w.loop(S.one('look', 'alert', 'look', 'scratchEar'), S.n(3, 6)); w.until(a.t - 1).loop('alert', 2); a.until(w.t); a.be('up').loop('alert', S.n(1.5, 2.5)); // false alarm: they change over
@@ -318,15 +327,15 @@ const SCRIPTS = [
     const [a, b, c] = S.troop(); S.forage(a, S.n(6, 11)); b.until(a.t - 3).loop('look', 2); S.to(a, 'stand', 'sneak'); a.loop('eat', S.n(2, 4)); const T = S.meet(a, b); a.face(b.x, b.z).loop('hiss', 3.2); b.until(T + .6); b.face(a.x, a.z).loop('hiss', S.n(3, 5)); a.loop('stand4', S.n(1, 2)).loop('hiss', 1.6);
     if (c) { c.until(T + 1.5).face(a.x, a.z).loop('look', 3).loop('laugh', S.n(2, 4)).once('shrug'); } S.meet(a, b); const [win, lose] = S.odds(.5) ? [a, b] : [b, a]; lose.be('up').once('shrug'); S.to(lose); lose.loop('scratchEar', 2.5); S.forage(win, S.n(4, 7)); win.be('up').be('loot'); S.out(win); lose.until(win.t - 14).loop('look', 3); S.away();
   } },
-  { id: 'washing up', min: 2, max: 4, need: 'food', play(S) { const L = S.troop(); L.forEach((p, i) => { p.until(3 + i * 1.7); if (i < 2) S.forage(p, S.n(5, 10)); S.to(p); p.loop('washHands', S.n(5, 10)); }); const T = S.meet(...L); L.forEach((p, i) => { p.until(T + i * S.n(.4, .9)); if (i % 2) p.loop('washHands', S.n(3, 6)).loop('eat', S.n(4, 8)); else p.loop('eat', S.n(6, 11)).loop('washHands', S.n(3, 5)); }); S.away(); } },
+  { id: 'washing up', min: 2, max: 4, need: 'food', play(S) { const L = S.troop(); L.forEach((p, i) => { p.until(3 + i * 1.7); if (i < 2) S.forage(p, S.n(5, 10)); S.to(p); p.loop('washHands', S.n(5, 10)); }); const T = S.meet(...L); L.forEach((p, i) => { p.until(T + i * S.n(.4, .9)); if (S.odds(.5)) p.once('shake'); if (i % 2) p.loop('washHands', S.n(3, 6)).loop('eat', S.n(4, 8)); else p.loop('eat', S.n(6, 11)).loop('washHands', S.n(3, 5)); }); S.away(); } },
   { id: 'sharing', min: 2, max: 3, need: 'food', play(S) {
     const [a, ...R] = S.troop(); S.forage(a, S.n(7, 13)); for (const q of R) { q.until(a.t - S.n(2, 5)).face(a.x, a.z).loop('look', 2); } S.to(a); const T = S.meet(a, ...R); a.face(R[0].x, R[0].z).once('wave'); R[0].face(a.x, a.z).until(a.t + .6); a.once('throw'); R[0].until(a.t).loop('eat', S.n(5, 9)); a.loop('eat', S.n(5, 9));
     if (R[1]) R[1].until(T + 5).once('shrug').loop('scratchEar', 3).loop('eat', S.n(4, 7)); S.meet(a, R[0]); for (const p of [a, R[0]]) p.loop('sit', S.n(8, 16)); S.away();
   } },
   { id: 'sleeper', min: 1, max: 3, need: '', play(S) {
     const p = S.in(); S.to(p, 'sleep'); p.loop('scratchEar', S.n(2, 4)).loop('sit', S.n(3, 6)).loop('sleep', S.n(38, 70)); if (S.count > 1) {
-      for (let i = 1; i < S.count; i++) { const q = S.in(null, S.n(8, 16) + i * 4); S.to(q, 'stand', 'sneak'); q.face(p.x, p.z).loop('look', S.n(2, 4)); if (i === 1) { q.loop('laugh', S.n(2, 3)); S.forage(q, S.n(6, 11)); S.to(q); q.until(p.t - 2).face(p.x, p.z).once('throw'); } else q.loop('eat', S.n(5, 9)); } p.be('sit').loop('sit', 1.6).be('up').loop('alert', 2); if (S.P[1]) p.face(S.P[1].x, S.P[1].z); p.once('shrug');
-    } else p.loop('sit', S.n(3, 6)).be('up').loop('scratchEar', S.n(2, 3)); S.away();
+      for (let i = 1; i < S.count; i++) { const q = S.in(null, S.n(8, 16) + i * 4); S.to(q, 'stand', 'sneak'); q.face(p.x, p.z).loop('look', S.n(2, 4)); if (i === 1) { q.loop('laugh', S.n(2, 3)); S.forage(q, S.n(6, 11)); S.to(q); q.until(p.t - 2).face(p.x, p.z).once('throw'); } else q.loop('eat', S.n(5, 9)); } p.be('sit').loop('sit', 1.6).be('up').loop('alert', 2).once('yawn'); if (S.P[1]) p.face(S.P[1].x, S.P[1].z); p.once('shrug');
+    } else p.loop('sit', S.n(3, 6)).be('up').once('yawn').fours('stretch').be('up').loop('scratchEar', S.n(2, 3)); S.away();
   } },
   { id: 'theft', min: 2, max: 3, need: 'food', play(S) {
     const a = S.in(); S.forage(a, S.n(9, 15)); S.to(a); const T = a.t; a.loop('washHands', S.n(8, 11)); const b = S.in(null, 0); b.until(0); S.to(b, 'stand', 'sneak'); b.until(T - S.n(0, 1.5)); S.to(b, S.site.s.spots.digBag.length ? 'dig' : 'rim', 'sneak'); b.be('loot'); const G = b.t; S.out(b, 'carry', true);
@@ -360,16 +369,24 @@ const SCRIPTS = [
   } },
   { id: 'not worth it', min: 1, max: 2, need: 'food', play(S) { const p = S.in(); S.to(p); p.loop('stand4', S.n(3, 5)); S.forage(p, S.n(3, 5)); p.be('up').loop('scratchEar', 2.4).once('shrug'); S.forage(p, S.n(2.5, 4)); p.be('up').loop('hiss', S.n(1.6, 3.2)).once('shrug'); if (S.count > 1) { const q = S.in(null, 6); S.to(q); q.face(p.x, p.z).loop('look', 4).until(p.t).loop('laugh', S.n(2, 4)); S.forage(q, S.n(6, 11)); q.be('up').be('loot'); S.out(q); p.until(q.t - 16).loop('alert', 2); } S.out(p, S.one('walk', 'sneak')); } },
   { id: 'one bag each', min: 2, max: 4, need: 'food', play(S) { const L = S.troop(); let T = 0; for (const p of L) { p.until(T); S.forage(p, S.n(4, 8)); p.be('up').loop('look', S.n(1, 2.5)); p.be('loot'); T = p.t; S.out(p, 'carry', S.odds(.5)); } } },
+  { id: 'one yawns, all yawn', min: 2, max: 5, need: '', play(S) { // it goes round, and comes back to where it began
+    const L = S.troop(S.count, 1.1); for (const p of L) p.loop(S.one('look', 'scratchEar', 'stand'), S.n(2, 5)); let T = S.meet(...L); L.forEach((p) => { p.until(T).once('yawn'); T += S.n(.9, 1.5); }); const E = S.meet(...L); L.forEach((p, i) => { p.until(E + i * S.n(.2, .5)); if (i % 2) p.fours('stretch').loop('stand4', S.n(1, 2)).be('up'); else p.loop('scratchEar', S.n(2.4, 4)); });
+    L[0].until(S.meet(...L)).once('yawn'); L.slice(1).forEach((p) => { p.until(L[0].t - S.n(.3, 1)).face(L[0].x, L[0].z).loop('laugh', S.n(2, 4)); if (S.odds(.35)) p.loop('sit', S.n(5, 9)); }); S.away();
+  } },
+  { id: 'bath day', min: 1, max: 3, need: 'climb', play(S) { // out of the bin, shaken, and in again; whoever stands beside him gets the rest
+    const a = S.in('bin'), L = []; a.hid(S.n(3, 6)).be('bin').loop('peek', S.n(3, 5)); for (let i = 1; i < S.count; i++) { const q = S.in(null, i * 2); S.to(q); q.loop('look', S.n(2, 4)); L.push(q); } S.to(a, 'stand', 'walk'); a.once('shake').loop('washHands', S.n(3, 5)).once('shake');
+    for (const q of L) { q.until(a.t - S.n(.8, 1.2)).face(a.x, a.z).loop('alert', 1.4).once('shake'); if (S.odds(.5)) q.loop('hiss', 1.6); else q.once('shrug'); q.loop('eat', S.n(4, 8)); } if (S.odds(.6) && S.hideIn(a)) { a.hid(S.n(4, 7)).be('bin').loop('peek', S.n(3, 6)); } else a.fours('stretch').be('up').loop('scratchEar', 3); S.away();
+  } },
   { id: 'early shift', min: 1, max: 2, need: 'climb', play(S) { const p = S.in(); S.to(p); p.wait(S.n(2, 4)); if (S.count > 1) { const q = S.in(null, 5); S.to(q); q.until(p.t).face(p.x, p.z).loop('look', S.n(3, 5)).once('wave').until(p.t + S.n(12, 18)).loop('sit', S.n(5, 9)); } S.hideIn(p); p.hid(S.n(4, 8)).be('bin').loop('peek', S.n(4, 9)).be('hid').hid(S.n(3, 6)).be('bin').loop('peek', 3); S.away(); } },
 ];
 
 // ═════════════════════════════════════════════ ONE GOES FOR A WALK ═════════════════════════════════════════════
 const STROLLS = {
   window(p, W) { p.loop('look', W.n(3, 5.6)).loop('scratchEar', W.n(1.5, 3)); if (W.r() < .4) p.once('shrug'); },
-  nosy(p, W) { p.loop('stand4', W.n(3, 7)); if (W.r() < .5) p.be('up').loop('look', W.n(3, 5)); },
-  dandy(p, W) { p.turnTo(p.yaw + PI * .8).once('wave').loop('stand', W.n(1.5, 3)); if (W.r() < .5) p.loop('washHands', W.n(2.6, 5)); },
+  nosy(p, W) { p.loop('stand4', W.n(3, 7)); if (W.r() < .35) p.fours('stretch'); if (W.r() < .5) p.be('up').loop('look', W.n(3, 5)); },
+  dandy(p, W) { p.turnTo(p.yaw + PI * .8).once('wave').loop('stand', W.n(1.5, 3)); if (W.r() < .5) p.loop('washHands', W.n(2.6, 5)); else p.once('shake'); },
   nervous(p, W) { p.be('up').loop('alert', W.n(2, 4)).loop('look', W.n(2, 4)); },
-  sleepy(p, W) { p.turnTo(p.yaw + PI).loop('scratchEar', 2.4).loop('sit', W.n(7, 14)); if (W.r() < .4) p.loop('sleep', W.n(14, 26)).loop('sit', 3); },
+  sleepy(p, W) { p.turnTo(p.yaw + PI).once('yawn').loop('scratchEar', 2.4).loop('sit', W.n(7, 14)); if (W.r() < .4) p.loop('sleep', W.n(14, 26)).loop('sit', 3).be('up').fours('stretch'); },
   dancer(p, W) { p.loop('look', W.n(2, 4)).turnTo(p.yaw + PI * .9).loop('dance', W.n(5, 10)).loop('alert', W.n(1.5, 2.5)); },
   lost(p, W) { p.loop('look', 5.6).once('shrug').turnTo(p.yaw + PI * .7).loop('look', W.n(3, 5)).loop('scratchEar', W.n(2, 3)); },
   courier(p) { p.turnTo(p.yaw + .02); },
@@ -410,17 +427,23 @@ class Solo {
   n(a, b) { return a + this.r() * (b - a); }
   odds(k) { return this.r() < k; }
   street(off = 0) { this.p.face(this.st.lx, this.st.lz); if (off) this.p.turnTo(this.p.yaw + off); return this.p; }
-  walk(x, z, how = 'walk') { const L = this.nav.path(this.p.x, this.p.z, x, z, 1); if (!L) return false; this.p.go(L.slice(1), how); return true; }
+  /** Nothing built within r metres of where he stands (or of another place). */
+  clear(r, x = this.p.x, z = this.p.z) { const c = this.nav.col; return c.clear ? c.clear(x, z, r) : this.nav.clear(x, z, Math.min(r, 1)); }
+  /** n rounds of a loop that should end where it began. */
+  rounds(clip, n = 1) { const c = this.p.C[clip]; return c ? this.p.loop(clip, n * c.dur / this.p.k) : this.p.loop('stand', 3); }
+  /** How hard the wind blows here at this moment of the shared clock. */
+  wind() { return gust(this.p.x, this.p.z, mod(this.T0 + this.p.t, DAY)); }
+  walk(x, z, how = 'walk') { const L = this.nav.path(this.p.x, this.p.z, x, z, 1); if (!L) return false; if (how === 'march' && !(this.clear(1.45) && this.clear(1.45, x, z))) how = 'walk'; this.p.go(L.slice(1), how); return true; } // on the shoulder the blade reaches 1.4 m behind him
   enter(how = 'walk') { return this.walk(this.st.x, this.st.z, how); }
   /** Another free place on the same block, or null. */
   other() { const L = this.nav.stages.filter((s) => s !== this.st && s.side === this.st.side && s.block === this.st.block); return L.length ? L[Math.floor(this.r() * L.length)] : null; }
-  high(clip) { return this.st.wall > 3.2 ? clip : 'adjustMask'; } // the scythe goes up to 2.5 m: not under an awning
-  wide(clip) { return this.st.roomy && this.st.wall > 3.2 && dist(this.p.x, this.p.z, this.st.x, this.st.z) < .5 ? clip : 'bow'; }
+  high(clip) { return this.st.wall > 3.2 && this.clear(1) ? clip : 'adjustMask'; } // the scythe goes up to 2.5 m: not under an awning
+  wide(clip) { return this.st.wall > 3.2 && dist(this.p.x, this.p.z, this.st.x, this.st.z) < .5 && this.clear(clip === 'sweep' ? 2.15 : 1.3) ? clip : 'bow'; }
   leave(how = 'walk') { const p = this.p, N = this.nav.nooks.filter((n) => n.big && n.side === Math.sign(p.x)).sort((a, b) => dist(a.x, a.z, p.x, p.z) + (a === this.from ? 25 : 0) - dist(b.x, b.z, p.x, p.z) - (b === this.from ? 25 : 0)); for (const n of N.slice(0, 4)) if (this.walk(n.x, n.z, how)) { p.be('up').loop('stand', 1); return true; } return false; }
 }
 const RITES = [
   { id: 'through the crowd', play(S) { S.enter(); S.street(S.n(-.5, .5)).loop('stand', S.n(3, 6)).loop('turnHead', 8); const o = S.other(); if (o && S.walk(o.x, o.z)) { S.p.face(o.lx, o.lz).loop('freeze', S.n(4, 8)); } S.leave(); } },
-  { id: 'across the street', play(S) { S.enter(); S.street().loop('freeze', S.n(12, 20)).loop('turnHead', 8).loop('freeze', S.n(6, 12)); S.p.turnTo(S.p.yaw + S.n(-.7, .7)).loop('turnHead', 8).loop('stand', S.n(2, 4)); if (S.odds(.5)) S.p.once('bow'); S.leave(); } },
+  { id: 'across the street', play(S) { S.enter(); S.street().loop('freeze', S.n(6, 10)).loop('turnHead', 8); if (S.wind() > .55) S.p.once('adjustMask'); S.p.loop('freeze', S.n(6, 10)).loop('turnHead', 8).loop('freeze', S.n(6, 12)); S.p.turnTo(S.p.yaw + S.n(-.7, .7)).loop('turnHead', 8).loop('stand', S.n(2, 4)); if (S.odds(.5)) S.p.once('bow'); S.leave(); } },
   { id: 'you', play(S) { S.enter(); S.street(S.n(-.6, .6)).loop('freeze', S.n(4, 7)).once('point').loop('freeze', S.n(2, 5)); S.p.turnTo(S.p.yaw + S.n(.7, 1.1) * (S.odds(.5) ? 1 : -1)).once('point').loop('beckon', S.n(3.4, 6.8)).loop('stand', S.n(2, 4)).once('adjustMask'); S.leave(); } },
   { id: 'after someone', play(S) { S.enter(); S.street().loop('turnHead', 8).once('point'); const o = S.other(); if (o) { S.walk(o.x, o.z, 'march'); S.p.be('up').face(o.lx, o.lz); } S.p.loop('stand', S.n(2, 4)).once('checkWatch').once('adjustMask').loop('stand', S.n(2, 4)); S.leave(); } },
   { id: 'an appointment', play(S) { S.enter(); S.street().once('checkWatch').loop('tapStaff', 5.6).loop('turnHead', 8).once('checkWatch').loop('tapStaff', 2.8 * (1 + Math.floor(S.r() * 3))); S.leave('march'); } },
@@ -435,6 +458,12 @@ const RITES = [
   { id: 'a cold', play(S) { S.enter(); S.street(S.n(-.4, .4)).loop('freeze', S.n(4, 7)).loop('shiver', S.n(3, 5)).once('sneeze').once('adjustMask').loop('stand', S.n(3, 6)).once('sneeze').loop('shiver', S.n(2.2, 5)); S.leave('march'); } },
   { id: 'boo', play(S) { S.enter(); S.street().loop('freeze', S.n(9, 15)).loop('loom', S.n(4, 6)).once('startle').loop('laugh', S.n(3, 6)).loop('wave', S.n(2.4, 4.8)); if (S.odds(.5)) S.p.turnTo(S.p.yaw + S.n(-1, 1)).loop('freeze', S.n(6, 10)).once('startle'); S.leave(); } },
   { id: 'practice', play(S) { S.enter(); S.street(S.n(-.3, .3)).loop('turnHead', 8).once(S.wide('sweep')).loop('stand', S.n(2, 4)).once(S.wide('spin')).loop('pose', S.n(5, 7)).once(S.high('scratch')).once('bow'); S.leave(); } },
+  { id: 'tired feet', play(S) { // both fists on the staff, chin on both fists; the city goes on without him
+    S.enter(); S.street(S.n(-.5, .5)).loop('stand', S.n(2, 4)).loop('turnHead', 8).loop('leanStaff', S.n(6, 11)); S.rounds('doze', 1 + (S.odds(.45) ? 1 : 0)).loop('turnHead', 8).once('adjustMask').loop('leanStaff', S.n(5, 9)); if (S.odds(.5)) S.rounds('doze').once('startle'); else S.p.once('checkWatch'); S.p.once('nod'); S.leave();
+  } },
+  { id: 'good evening', play(S) { // a small nod to the left, a small nod to the right
+    S.enter(); S.street(S.n(.3, .8)).loop('stand', S.n(2, 3)).once('nod').loop('turnHead', 8); S.p.turnTo(S.p.yaw - S.n(.7, 1.3)).once('nod').loop(S.wind() > .5 ? 'shiver' : 'leanStaff', S.n(4, 7)); const o = S.other(); if (o && S.walk(o.x, o.z)) S.p.face(o.lx, o.lz).once('nod').loop('stand', S.n(2, 4)).once(S.odds(.5) ? 'bow' : 'nod').loop('leanStaff', S.n(5, 8)); S.leave();
+  } },
   { id: 'wrong address', play(S) { S.enter(); S.street(S.n(-.9, .9)).loop('turnHead', 8).once(S.high('scratch')); const o = S.other(); if (o && S.walk(o.x, o.z)) S.p.face(o.lx, o.lz); S.p.once('checkWatch').loop('turnHead', 8).once('adjustMask'); if (S.walk(S.st.x, S.st.z)) S.street().loop('laugh', S.n(2.8, 5)); S.leave(); } },
 ];
 
@@ -452,8 +481,8 @@ const headcount = (u) => (u < .46 ? 1 : u < .72 ? 2 : u < .87 ? 3 : u < .945 ? 4
 const since = (t, t0) => { const d = t - t0; return d < -DAY / 2 ? d + DAY : d > DAY / 2 ? d - DAY : d; };
 
 function actor(re) {
-  const a = { person: re ? 'reaper:A' : 'raccoon:A', visitor: true, re, on: false, shown: false, x: undefined, y: 0, z: undefined, yaw: 0, clip: 'stand', phase: 0, clip2: null, phase2: 0, mix: 0, size: 1, tempo: 1, site: null, tr: null, t0: 0, local: 0, ov: null, ou: 0, kind: '', jump: -1, away: false, fl: null, tail: { clip: 'stand', phase: 0, x: 0, y: 0, z: 0, yaw: 0 }, tk: 9, side: 0, cool: 0, shy: 0, calm: 0, fright: -1, nerve: 1, stuck: 0, deaf: 0,
-    at(t, o) { if (!a.shown) { o.hide = true; return; } o.x = a.x; o.y = a.y; o.z = a.z; o.yaw = a.yaw; o.clip = a.clip; o.phase = a.phase; o.clip2 = a.clip2; o.phase2 = a.phase2; o.mix = a.mix; o.s = a.size; } };
+  const a = { person: re ? 'reaper:A' : 'raccoon:A', visitor: true, re, on: false, shown: false, x: undefined, y: 0, z: undefined, yaw: 0, clip: 'stand', phase: 0, clip2: null, phase2: 0, mix: 0, size: 1, tempo: 1, site: null, tr: null, t0: 0, local: 0, ov: null, ou: 0, kind: '', jump: -1, away: false, fl: null, tail: { clip: 'stand', phase: 0, x: 0, y: 0, z: 0, yaw: 0 }, tk: 9, side: 0, cool: 0, shy: 0, calm: 0, fright: -1, nerve: 1, stuck: 0, deaf: 0, eye: { x: 0, y: 1.6, z: 0 },
+    at(t, o) { if (!a.shown) { o.hide = true; return; } o.x = a.x; o.y = a.y; o.z = a.z; o.yaw = a.yaw; o.clip = a.clip; o.phase = a.phase; o.clip2 = a.clip2; o.phase2 = a.phase2; o.mix = a.mix; o.s = a.size; o.pin = true; if (a.re && a.ov && a.kind === 'notice' && !/^turnHead/.test(a.clip)) { o.gaze = a.eye; o.gazeK = .7; } } }; // his way is his own: he steers round people himself
   return a;
 }
 
@@ -463,7 +492,7 @@ export class Visitors {
     this.seed = Math.floor(seed) % 1000003; this.nav = MAPS.get(ctx.collide); if (!this.nav) MAPS.set(ctx.collide, this.nav = new Nav(ctx.collide)); this.list = []; for (let i = 0; i < POOL; i++) this.list.push(actor(false)); this.reaper = actor(true); this.list.push(this.reaper);
     this.sites = TRASH.slice().sort((a, b) => a.z - b.z || a.x - b.x).map((s, i) => ({ s, i, doors: null, ring: [], mids: [], nb: [], far: [], climb: s.climb, food: s.spots.rummage.length + s.spots.digBag.length > 0 }));
     for (const a of this.sites) for (const b of this.sites) if (a !== b) { const d = dist(a.s.x, a.s.z, b.s.x, b.s.z); if (d < 34) a.nb.push(b.i); if (d < 95) a.far.push(b.i); }
-    this.me = { x: 0, z: 0, yaw: 0, v: 0, on: false }; this.pt = -1; this.chain = -1; this.dealt = []; this.built = new Set(); this.next = 0; this.quiet = 0; this.hit = { kind: '', person: '', x: 0, y: 0, z: 0, d: 0 }; this.day = this.reaperDay(); this.strollOff = Math.floor(rng(this.seed + 77)() * 9);
+    this.me = { x: 0, z: 0, yaw: 0, v: 0, on: false }; this.pt = -1; this.chain = -1; this.dealt = []; this.built = new Set(); this.next = 0; this.quiet = 0; this.hit = { kind: '', person: '', x: 0, y: 0, z: 0, d: 0 }; this.day = this.reaperDay(); this.strollOff = Math.floor(rng(this.seed + 77)() * 9); this.mail = []; this.post = 0;
   }
 
   // ---------------------------------------------------------------- the shared plan
@@ -548,8 +577,8 @@ export class Visitors {
   }
   /** The Reaper has noticed you. */
   notice(a, g) {
-    const me = this.me, R = Math.random, d = dist(a.x, a.z, me.x, me.z), y = a.yaw, to = wrap(Math.atan2(me.x - a.x, me.z - a.z) - y), p = this.pen(a, g); if (to < -.35 && to > -1.5 && R() < .7) p.loop('turnHead', 8); // on his right: only the head goes round
-    else { p.turnTo(y + to); const u = R(); if (d < 3.4 && u < .4) p.loop('loom', 3 + R() * 2); else if (u < .4) p.loop('freeze', 3 + R() * 4); else if (u < .72) p.once('point'); else p.loop('beckon', 3.4 + R() * 3.4); p.loop('stand', .8 + R()).turnTo(y); }
+    const me = this.me, R = Math.random, d = dist(a.x, a.z, me.x, me.z), y = a.yaw, to = wrap(Math.atan2(me.x - a.x, me.z - a.z) - y), p = this.pen(a, g); if (Math.abs(to) > .35 && Math.abs(to) < 1.5 && R() < .7) p.add(to < 0 || !RP.turnHeadL ? 'turnHead' : 'turnHeadL', 8 / a.tempo, { safe: true, fade: .45 }); // well to one side: only the head goes round
+    else { p.turnTo(y + to); const u = R(); if (d < 3.4 && u < .4) p.loop('loom', 3 + R() * 2); else if (u < .4) p.loop('freeze', 3 + R() * 4); else if (u < .55) p.once('nod').loop('stand', 1 + R()); else if (u < .76) p.once('point'); else p.loop('beckon', 3.4 + R() * 3.4); p.loop('stand', .8 + R()).turnTo(y); }
     this.play(a, p, 'notice'); a.cool = 28 + R() * 40;
   }
   sh(a) { return since(this.t, a.t0); }
@@ -557,8 +586,8 @@ export class Visitors {
 
   /** People and player close ahead: 1 = stop. Also sets how far to step aside. */
   mind(a, g, k, others) {
-    const me = this.me, s = Math.sin(a.yaw), c = Math.cos(a.yaw), reach = a.re ? 1.35 : .85, wide = a.re ? .55 : .36, pass = a.re ? .95 : .5; let stop = 0, want = 0, near = 2.6;
-    for (let i = -1; i < others.length; i++) { const o = i < 0 ? me : others[i]; if (!o || o.visitor || o.x === undefined || o.x === null) continue; const dx = o.x - a.x, dz = o.z - a.z; if (dx > 3 || dx < -3 || dz > 3 || dz < -3) continue; const f = dx * s + dz * c, l = dx * c - dz * s; if (f < -.1 || f > 2.6) continue; if (f < reach && Math.abs(l) < wide) stop = 1; if (f < near && Math.abs(l) < pass) { near = f; want = l > 0 ? l - pass : l + pass; } }
+    const me = this.me, s = Math.sin(a.yaw), c = Math.cos(a.yaw), reach = a.re ? 1.35 : .85, wide = a.re ? .55 : .36, pass = a.re ? .95 : .5, M = this.mail, n = others.length; let stop = 0, want = 0, near = 2.6;
+    for (let i = -1; i < n + M.length; i++) { const o = i < 0 ? me : i < n ? others[i] : M[i - n]; if (!o || o.visitor || o.x === undefined || o.x === null) continue; const dx = o.x - a.x, dz = o.z - a.z; if (dx > 3 || dx < -3 || dz > 3 || dz < -3) continue; const f = dx * s + dz * c, l = dx * c - dz * s; if (f < -.1 || f > 2.6) continue; if (f < reach && Math.abs(l) < wide) stop = 1; if (f < near && Math.abs(l) < pass) { near = f; want = l > 0 ? l - pass : l + pass; } }
     if (k > g.T - 1.6 || g.cross) want = 0; else if (want && !this.nav.clear(a.x + c * (want), a.z - s * (want), a.re ? .9 : .24)) want = 0; this.want = clamp(want + (want ? a.side : 0), -.9, .9); return stop;
   }
 
@@ -608,7 +637,9 @@ export class Visitors {
     const m = this.me, h = this.pt < 0 ? 0 : since(t, this.pt), jump = this.pt < 0 || h < 0 || h > 1.5; this.t = t; this.pt = t; others = others || NOBODY;
     if (me) { const v = jump || !m.on || h < 1e-4 ? 0 : Math.min(8, dist(me.x, me.z, m.x, m.z) / h); m.v += (v - m.v) * Math.min(1, h * 8); m.x = me.x; m.z = me.z; m.yaw = me.yaw || 0; m.on = true; } else m.on = false;
     if (jump) { for (const a of this.list) if (a.on) { a.ov = null; a.away = false; a.shown = false; a.x = undefined; a.side = 0; a.tk = 9; a.fright = -1; a.local = this.sh(a); if (a.local > a.tr.T) this.drop(a); } } // the page was asleep: straight back to the plan
-    this.next -= h; if (this.next <= 0 || jump) { this.next = .4; this.direct(t); } this.quiet -= h; const s = jump ? 0 : h; for (const a of this.list) if (a.on) this.step(a, s, others);
+    this.next -= h; if (this.next <= 0 || jump) { this.next = .4; this.direct(t); } this.quiet -= h; if (m.on) { this.reaper.eye.x = m.x; this.reaper.eye.z = m.z; }
+    this.post -= h; if (this.post <= 0 || jump) { this.post = .4; this.mail.length = 0; if (this.list.some((a) => a.shown && a.x !== undefined && dist(a.x, a.z, m.x, m.z) < 40)) try { for (const e of DELIVERIES.at(t)) if (e.courier) this.mail.push(e.courier); } catch { /* no deliveries today */ } } // couriers on foot are not in the crowd's list
+    const s = jump ? 0 : h; for (const a of this.list) if (a.on) this.step(a, s, others);
   }
   /** The nearest visitor in sight within r metres, or null. */
   near(x, z, r) { const q = this.hit; let best = null, bd = r; for (const a of this.list) if (a.shown && a.x !== undefined) { const d = dist(a.x, a.z, x, z); if (d < bd) { bd = d; best = a; } } if (!best) return null; q.kind = best.re ? 'reaper' : 'raccoon'; q.person = best.person; q.x = best.x; q.y = best.y; q.z = best.z; q.d = bd; return q; }

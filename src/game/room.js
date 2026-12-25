@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import * as CROWD from '../crowd.js';
 import { U, PAL } from '../style.js';
+import { pushBox, pushCap } from '../body.js';
 
 export const CONCRETE = -1, WOOD = -2, RUSTY = -3;
 const MAX = 6;
@@ -33,7 +34,7 @@ float rNoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
 export const SKIN = /* glsl */`
 uniform highp sampler2D uBones; attribute vec4 aSkin; attribute vec4 aA; attribute vec4 aB; attribute vec4 aR;
 mat4 rRoot(vec4 r){ return mat4(r.w,0.,-r.z,0., 0.,1.,0.,0., r.z,0.,r.w,0., r.x,0.,r.y,1.); }
-mat4 rBone(float b,float row){ int x=int(b+.5)*3, y=int(row+.5);
+mat4 rBone(float b,float row){ int r=int(row+.5), x=int(b+.5)*3+(r%4)*(textureSize(uBones,0).x/4), y=r/4;
   return transpose(mat4(texelFetch(uBones,ivec2(x,y),0),texelFetch(uBones,ivec2(x+1,y),0),texelFetch(uBones,ivec2(x+2,y),0),vec4(0.,0.,0.,1.))); }
 mat4 rPose(float b,vec4 a){ return rBone(b,a.x)*(1.-a.z)+rBone(b,a.y)*a.z; }
 mat4 rClip(vec4 a){ mat4 m=rPose(aSkin.x,a)*aSkin.z; if(aSkin.w>.001) m+=rPose(aSkin.y,a)*aSkin.w; return m; }
@@ -302,14 +303,20 @@ const now = (a, i, c, ph, mix) => {
   a[i] = c.start + k; a[i + 1] = c.start + (once ? Math.min(k + 1, c.frames - 1) : (k + 1) % c.frames); a[i + 2] = f - Math.floor(f); if (once) a[i + 2] = f - k; a[i + 3] = mix;
 };
 
-const _g = new THREE.Matrix4(), _p = new THREE.Matrix4(), _r = new Float32Array(12);
+const _g = new THREE.Matrix4(), _p = new THREE.Matrix4(), _r = new Float32Array(12), _l = new THREE.Vector3(), _w = [0, 0, 0], _c0 = [0, 0, 0], _c1 = [0, 0, 0], _f = [0, 0], _t3 = [0, 0, 0], _n3 = [0, 0, 0];
 /**
  * One person on an interior stage. opts: { like: interior() material to be lit by, lod = 0, scale = 1, make: (boneTexture) => own material } or any interior() option.
+ * Live, on top of whatever clip plays (points are counted from the interior's origin; pass a Vector3 and move it as you like, null lets go):
+ *   look(p, weight, speed)      eyes, head, neck and a little of the chest follow p
+ *   point(side, p, weight)      arm, wrist and index finger in one line with p; side 'l' | 'r', or actor.side(p) for the arm that can
+ *   reach(side, p, weight, palm) that palm on p; palm = Vector3 the palm faces, or null
+ *   solids = [{ box: [x0, y0, z0, x1, y1, z1] } | { cap: [ax, ay, az, bx, by, bz, r] }]   things the arms stay out of. The own body always is one.
+ * All of it eases in and out by itself, and bone() and grip() report the skeleton as it is really drawn.
  * done = a `once` clip has reached its end (loops: at least one full round played). figure: a Vector4 from uniforms.figures to keep their shadow up to date.
  */
 export class Actor {
   constructor(parent, person, opts = {}) {
-    const { tex, clips } = CROWD.bakePerson(person), src = shape(person, opts.lod || 0), g = new THREE.BufferGeometry();
+    const B = this.baked = CROWD.bakePerson(person), { tex, clips } = B, src = shape(person, opts.lod || 0), g = new THREE.BufferGeometry();
     for (const k in src.attributes) g.setAttribute(k, src.attributes[k]);
     g.setIndex(src.index);
     this.A = new THREE.InstancedBufferAttribute(new Float32Array(4), 4).setUsage(THREE.DynamicDrawUsage); this.B = new THREE.InstancedBufferAttribute(new Float32Array(4), 4).setUsage(THREE.DynamicDrawUsage);
@@ -318,8 +325,48 @@ export class Actor {
     this.mesh = new THREE.InstancedMesh(g, opts.make ? opts.make(tex) : interior({ ...opts, skin: tex }), 1); this.mesh.frustumCulled = false; this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); parent.add(this.mesh);
     this.cur = { clip: null, name: '', ph: 0, speed: 1, rounds: 0, off: [0, 0, 0] }; this.old = { clip: null, name: '', ph: 0, speed: 1, rounds: 0, off: [0, 0, 0] }; this.w = 0; this.fade = .3;
     if (src.boundingBox) this.height = Math.min(2.2, src.boundingBox.max.y);
+    this.rig = B.rig; this.slot = B.rig?.ok && B.spare.length ? B.spare.pop() : -1; this.pose = new Float32Array(person.bones.length * 12); this.solids = null; this.A0 = new Float32Array(4); this.B0 = new Float32Array(4);
+    this.eye = { to: null, k: 0, want: 0, turn: 0, up: 0, speed: 6 }; const hand = () => ({ to: null, at: new THREE.Vector3(), palm: null, mode: '', k: 0, want: 0, was: { at: new THREE.Vector3(), palm: null, mode: '', k: 0 } }); this.hands = { l: hand(), r: hand() };
+    this.push = (p, rad) => this.out(p, rad);
     this.play(clips.stand ? 'stand' : Object.keys(clips)[0], { fade: 0 }); this.update(0);
   }
+  look(p, weight = 1, speed = 6) { this.eye.to = p || null; this.eye.want = p ? weight : 0; this.eye.speed = speed; return this; }
+  point(side, p, weight = 1) { return this.arm(side, 'point', p, weight, null); }
+  reach(side, p, weight = 1, palm = null) { return this.arm(side, 'reach', p, weight, palm); }
+  arm(side, mode, p, weight, palm) { const h = this.hands[side]; if (!p) { if (h.mode === mode || !mode) h.want = 0; return this; } if (h.mode !== mode && h.k > .02 && h.to) { const o = h.was; o.at.copy(h.at); o.palm = h.palm; o.mode = h.mode; o.k = h.k; h.k = 0; } if (h.k < .004) h.at.copy(p); h.mode = mode; h.to = p; h.want = weight; h.palm = palm; return this; }
+  /** 'l' or 'r': the arm that reaches p without crossing the body. */
+  side(p) { return this.local(p, _l).x >= 0 ? 'l' : 'r'; }
+  local(p, out) { const dx = (p.x - this.pos.x) / this.scale, dz = (p.z - this.pos.z) / this.scale, s = Math.sin(this.yaw), c = Math.cos(this.yaw); return out.set(dx * c - dz * s, (p.y - this.pos.y) / this.scale, dx * s + dz * c); }
+  out(p, rad) {
+    let m = 0; const s = Math.sin(this.yaw), c = Math.cos(this.yaw), k = this.scale, x = p[0], y = p[1], z = p[2]; _w[0] = this.pos.x + (x * c + z * s) * k; _w[1] = this.pos.y + y * k; _w[2] = this.pos.z + (-x * s + z * c) * k; const X = _w[0], Y = _w[1], Z = _w[2]; // solids are given in the room's own space
+    for (const o of this.solids) {
+      if (o.box) m += pushBox(_w, o.box, rad * k);
+      else { const q = o.cap; _c0[0] = q[0]; _c0[1] = q[1]; _c0[2] = q[2]; _c1[0] = q[3]; _c1[1] = q[4]; _c1[2] = q[5]; m += pushCap(_c0, _c1, q[6] + rad * k, _w); }
+    }
+    if (!m) return 0; const dx = (_w[0] - X) / k, dz = (_w[2] - Z) / k; p[0] += dx * c - dz * s; p[1] += (_w[1] - Y) / k; p[2] += dx * s + dz * c; return m / k;
+  }
+  /** Bends the pose that is about to be shown. */
+  live(dt) {
+    const g = this.rig, P = this.pose, A = this.A.array, B = this.B.array; for (let i = 0; i < 4; i++) { this.A0[i] = A[i]; this.B0[i] = B[i]; }
+    g.pose(P, this.baked.data, this.A0, 0, this.old.clip ? this.B0 : null, 0, this.R.array);
+    const E = this.eye, ease = (h, v, up, down) => h.k + Math.sign(v - h.k) * Math.min(Math.abs(v - h.k), dt * (v > h.k ? up : down)); E.k = ease(E, E.want, 3.2, 2.4);
+    if (E.k > .004) {
+      if (E.to) { g.facing(P, _f); this.local(E.to, _l); this.eyeAt(P, _w); const ty = Math.atan2(_l.x - _w[0], _l.z - _w[2]), tp = Math.atan2(_l.y - _w[1], Math.max(.05, Math.hypot(_l.x - _w[0], _l.z - _w[2]))); if (!E.on) { E.on = true; E.turn = _f[0]; E.up = _f[1]; } const e = 1 - Math.exp(-dt * E.speed); E.turn += Math.atan2(Math.sin(ty - E.turn), Math.cos(ty - E.turn)) * e; E.up += (tp - E.up) * e; }
+      g.look(P, E.turn, E.up, E.k * E.k * (3 - 2 * E.k), .12);
+    } else { E.on = false; }
+    let own = this.cur.clip.touch || false; if (this.old.clip && this.w > .3 && this.old.clip.touch) own = own && own !== this.old.clip.touch ? true : this.old.clip.touch;
+    for (const s of ['l', 'r']) {
+      const h = this.hands[s], o = h.was; if (o.k > 0) { o.k = Math.max(0, o.k - dt * 2.4); this.aim(s, o); } // what the arm did before leaves gradually, underneath the new thing
+      h.k = ease(h, h.want, 2.6, 2.2); if (h.k < .004) { if (!h.want) h.to = null; else if (h.to) h.at.copy(h.to); continue; } if (h.to) h.at.lerp(h.to, 1 - Math.exp(-dt * 11)); this.aim(s, h);
+    }
+    for (const s of ['l', 'r']) { const free = this.hands[s].k > .3, touch = !free && (own === true || own === s); if (touch && !this.solids) continue; if (free && this.hands[s].mode === 'reach') continue; g.arm1(P, s, touch ? 0 : 1, this.solids && this.solids.length ? this.push : null); }
+    const row = this.baked.write(this.slot, P); A[0] = A[1] = row; A[2] = A[3] = 0;
+  }
+  aim(s, h) {
+    const g = this.rig, k = h.k * h.k * (3 - 2 * h.k); this.local(h.at, _l); _t3[0] = _l.x; _t3[1] = _l.y; _t3[2] = _l.z; if (h.mode === 'point') { g.point(this.pose, s, _t3, k); return; }
+    let m = null; if (h.palm) { const S = Math.sin(this.yaw), C = Math.cos(this.yaw), q = h.palm; _n3[0] = q.x * C - q.z * S; _n3[1] = q.y; _n3[2] = q.x * S + q.z * C; m = _n3; } g.reach(this.pose, s, _t3, k, m);
+  }
+  eyeAt(P, o) { const i = this.rig.index.head, k = i * 12, p = this.person.bones[i].pos, y = p[1] + .085, z = p[2] + .075; for (let r = 0; r < 3; r++) o[r] = P[k + r * 4] * p[0] + P[k + r * 4 + 1] * y + P[k + r * 4 + 2] * z + P[k + r * 4 + 3]; return o; }
   /** Same body, second material (the hologram needs two passes). */
   twin(material, renderOrder = 0) { const m = new THREE.InstancedMesh(this.mesh.geometry, material, 1); m.instanceMatrix = this.mesh.instanceMatrix; m.frustumCulled = false; m.renderOrder = renderOrder; this.mesh.add(m); return m; }
   has(clip) { return clip in this.clips; }
@@ -343,6 +390,7 @@ export class Actor {
     if (this.w > 0) this.w = this.fade > 0 ? Math.max(0, this.w - dt / this.fade) : 0;
     const k = this.w * this.w * (3 - 2 * this.w); now(this.A.array, 0, this.cur.clip, this.cur.ph, this.old.clip ? k : 0); if (this.old.clip) now(this.B.array, 0, this.old.clip, this.old.ph, 0);
     const f = this.old.off, R = this.R.array; if (R[0] !== f[0] || R[1] !== f[1] || R[2] !== Math.sin(f[2])) { R[0] = f[0]; R[1] = f[1]; R[2] = Math.sin(f[2]); R[3] = Math.cos(f[2]); this.R.needsUpdate = true; }
+    if (this.slot >= 0 && this.mesh.visible) this.live(dt);
     const m = this.mesh.instanceMatrix.array, s = Math.sin(this.yaw) * this.scale, c = Math.cos(this.yaw) * this.scale, p = this.pos;
     m[0] = c; m[1] = 0; m[2] = -s; m[3] = 0; m[4] = 0; m[5] = this.scale; m[6] = 0; m[7] = 0; m[8] = s; m[9] = 0; m[10] = c; m[11] = 0; m[12] = p.x; m[13] = p.y; m[14] = p.z; m[15] = 1;
     this.A.needsUpdate = this.B.needsUpdate = this.mesh.instanceMatrix.needsUpdate = true;
@@ -369,5 +417,5 @@ export class Actor {
     const p = B[i].pos; out.fromArray(this.mesh.instanceMatrix.array).multiply(_g.set(_r[0], _r[1], _r[2], _r[3], _r[4], _r[5], _r[6], _r[7], _r[8], _r[9], _r[10], _r[11], 0, 0, 0, 1)).multiply(_p.makeTranslation(p[0], p[1], p[2])); return true;
   }
   show(on) { this.mesh.visible = on; if (this.figure && !on) this.figure.w = 0; }
-  remove() { this.mesh.removeFromParent(); if (this.figure) this.figure.w = 0; }
+  remove() { if (this.slot >= 0) { this.baked.spare.push(this.slot); this.slot = -1; } this.mesh.removeFromParent(); if (this.figure) this.figure.w = 0; }
 }

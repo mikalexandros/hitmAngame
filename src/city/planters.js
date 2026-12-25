@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Builder, mix, ring, rng } from '../kit.js';
 import { groundY } from '../layout.js';
 import { PAL } from '../style.js';
+import { plantMat, startWind } from './wind.js';
 
 const TAU = Math.PI * 2, GA = 2.399963; // golden angle spreads things evenly without a visible pattern
 const wild = mix(PAL.bottle, PAL.ochre, .22);
@@ -145,10 +146,10 @@ function mound(b, r, q, y, R, ramp, n, flowers, eye) {
 
 /** spots: [[x, z], ...]. Neighbours never get the same planting; every plant is turned its own way. */
 export function plantBeds(ctx, spots) {
-  if (!spots.length) return;
+  if (!spots.length) return; startWind(ctx); // leaves and stems lean with the gusts, pots do not
   const order = [0, 2, 6, 3, 8, 1, 5, 9, 4, 7], r = rng(77), sets = KINDS.map(() => []);
   spots.forEach(([x, z], i) => { const a = r() * TAU, s = .95 + r() * .09, k = order[i % order.length], square = k === 3 || k === 5 || k === 8 || k === 9, turn = square ? Math.floor(r() * 4) * Math.PI / 2 : a; sets[k].push({ x, y: groundY(x, z), z, c: Math.cos(turn) * s, s: Math.sin(turn) * s, k: s }); });
-  const lots = sets.map((list, k) => list.length ? { list, lods: [1, .3].map((q) => { const b = new Builder(); KINDS[k](b, rng(300 + k), q); const m = new THREE.InstancedMesh(b.geometry(), ctx.paintMat, list.length); m.name = 'planter' + k; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); ctx.scene.add(m); return m; }) } : null).filter(Boolean);
+  const lots = sets.map((list, k) => list.length ? { list, lods: [1, .3].map((q) => { const b = new Builder(); KINDS[k](b, rng(300 + k), q); const m = new THREE.InstancedMesh(b.geometry(), plantMat(), list.length); m.name = 'planter' + k; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); ctx.scene.add(m); return m; }) } : null).filter(Boolean);
   const put = (m, o) => { const e = m.instanceMatrix.array, j = m.count++ * 16; e[j] = o.c; e[j + 1] = 0; e[j + 2] = -o.s; e[j + 3] = 0; e[j + 4] = 0; e[j + 5] = o.k; e[j + 6] = 0; e[j + 7] = 0; e[j + 8] = o.s; e[j + 9] = 0; e[j + 10] = o.c; e[j + 11] = 0; e[j + 12] = o.x; e[j + 13] = o.y; e[j + 14] = o.z; e[j + 15] = 1; };
   const NEAR = ctx.low ? 14 : 24; let first = 3, px = 1e9, pz = 1e9;
   const sort = (x, z, all) => { for (const { list, lods } of lots) { for (const m of lods) m.count = 0; for (const o of list) { const d = Math.hypot(o.x - x, o.z - z); put(lods[!all && d > NEAR ? 1 : 0], o); } for (const m of lods) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; } } };

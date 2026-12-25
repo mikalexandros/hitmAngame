@@ -3,7 +3,8 @@
 //
 // One message says everything about one player, so a lost or late one does no harm:  { p, g }
 //   p = [x, y, z, yaw, speed]
-//   g = { r: [seed, round], s: state letter, d: gun in hand 0|1, k: a beat every 3 s, so a sleeping page can be told from a quiet player, e: the last few events [n, type, ...], w: street characters he is dealing with }
+//   g = { r: [seed, round], s: state letter, d: gun in hand 0|1, k: a beat every 3 s, so a sleeping page can be told from a quiet player, e: the last few events [n, type, ...], w: street characters he is dealing with,
+//         c: the car he drives [id, x, z, heading, steering, speed] or null }
 // Nothing that comes in is trusted: cleanMsg() rebuilds every message field by field. server.mjs uses the same function.
 export const MAX = 4;
 const STATES = 'bhcdowl'; // briefing, hunting, captive, down, out, round won, round lost
@@ -15,10 +16,11 @@ const fine = (v) => (typeof v === 'number' ? Number.isFinite(v) && Math.abs(v) <
 
 function cleanGame(g) {
   if (!g || typeof g !== 'object' || Array.isArray(g)) return null;
+  const c = Array.isArray(g.c) && g.c.length === 6 && (whole(g.c[0], 0, 1e6) !== null || word(g.c[0])) && g.c.slice(1).every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e4) ? [g.c[0], g.c[1], g.c[2], g.c[3], Math.max(-1, Math.min(1, g.c[4])), Math.max(-12, Math.min(40, g.c[5]))] : null;
   const seed = Array.isArray(g.r) ? whole(g.r[0], 1, 2 ** 31) : null, round = Array.isArray(g.r) ? whole(g.r[1], 0, 99999) : null, e = [], w = [];
   if (Array.isArray(g.e)) for (const q of g.e.slice(-8)) if (Array.isArray(q) && q.length >= 2 && q.length <= 12 && whole(q[0], 0, 1e9) !== null && TYPES.has(q[1]) && q.every(fine)) e.push(q.slice());
   if (Array.isArray(g.w)) for (const q of g.w.slice(0, 2)) if (Array.isArray(q) && q.length <= 12 && q.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e6)) w.push(q.slice());
-  return { r: seed !== null && round !== null ? [seed, round] : null, s: typeof g.s === 'string' && g.s.length === 1 && STATES.includes(g.s) ? g.s : 'b', d: g.d === 1 ? 1 : 0, k: whole(g.k, 0, 999) ?? 0, e, w };
+  return { r: seed !== null && round !== null ? [seed, round] : null, s: typeof g.s === 'string' && g.s.length === 1 && STATES.includes(g.s) ? g.s : 'b', d: g.d === 1 ? 1 : 0, k: whole(g.k, 0, 999) ?? 0, e, w, c };
 }
 /** { p, g } rebuilt from anything, or null when there is no position in it. */
 export function cleanMsg(m) {

@@ -35,7 +35,7 @@ async function boot() {
 
   const mat = paint(), collide = new Collide(), decals = new Decals(4096), wallDecals = new Decals(4096), leaning = [], casters = new Builder(), ticks = [], movers = [];
   const ctx = {
-    scene: world, canvas, low, collide, decals, wallDecals, casters, movers, paintMat: mat,
+    scene: world, canvas, low, collide, decals, wallDecals, casters, movers, paintMat: mat, hazards: [], traffic: null, player: null,
     /** Add finished static geometry. cast: true for street-level things whose own shape should throw the shadow. */
     add(name, builder, { cast = false } = {}) { if (!builder.count) return null; const m = new THREE.Mesh(builder.geometry(), mat); m.name = name; m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; world.add(m); return m; },
     tick(fn) { ticks.push(fn); },
@@ -59,13 +59,13 @@ async function boot() {
   progress(.62); await idle();
   const walkers = ctx.walkers = buildWalkers({ low }); let strays = await guests('./game/strays.js', 'registerStrays'), visitors = await guests('./game/visitors.js', 'registerVisitors'), crowd;
   progress(.66); await idle();
-  { const before = new Set(world.children), cap = walkers.length + 60;
-    try { crowd = new Crowd(world, PEOPLE, cap); }
+  { const before = new Set(world.children), cap = walkers.length + 90;
+    try { crowd = new Crowd(world, PEOPLE, cap, ctx); }
     catch (e) { // one of the guests cannot be built: the street without them
       if (!strays && !visitors) throw e; console.error('Left out: strays and visitors.', e); strays = visitors = null; for (const k of Object.keys(PEOPLE)) if (k.includes(':')) delete PEOPLE[k];
-      for (const m of [...world.children]) if (!before.has(m)) world.remove(m); crowd = new Crowd(world, PEOPLE, cap);
+      for (const m of [...world.children]) if (!before.has(m)) world.remove(m); crowd = new Crowd(world, PEOPLE, cap, ctx);
     } }
-  const player = new Player(camera, canvas, collide, movers);
+  ctx.crowd = crowd; const player = ctx.player = new Player(camera, canvas, collide, movers);
 
   const lens = () => { const w = innerWidth, h = innerHeight; camera.aspect = w / h; camera.fov = w > h ? 62 : 74; camera.updateProjectionMatrix(); };
   const fit = () => { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio || 1, low ? 1.25 : 1.6); renderer.setPixelRatio(pr); renderer.setSize(w, h, false); post.size(w, h, pr); lens(); };
