@@ -2,7 +2,7 @@
 
 Read `src/style.js`, `src/layout.js`, `src/kit.js` (and `src/main.js` for how modules are called) completely before writing. They are fixed; do not edit them.
 
-**Hard rule from the creative director: nobody runs or tests anything.** No node, no `--check`, no browser, no servers, no scripts. Get correctness by reading your own code back line by line. The director runs it.
+**Hard rule from the creative director: nobody runs or tests anything.** No node, no `--check`, no browser, no servers, no scripts. Get correctness by reading your own code back line by line. The director runs it. *(Changed later: the lead may run and look at the game privately, see V4.md.)*
 **Second hard rule: do not invent.** No story, characters, brands, slogans, jokes, easter eggs or extra features. Model what really stands in Times Square and what this contract asks for. No real company names or logos anywhere.
 
 ## Look
@@ -33,7 +33,7 @@ The director played v1. Verdict: "I like it but it has to be more stylized, also
 - layout.js has 20-odd new signs appended to BUILDINGS[*].signs (existing indexes unchanged). signSkip already covers them.
 - New modules: src/city/storefronts.js (everything fixed to buildings at street level) and src/city/streetlife.js (steam, birds, rubbish, etc.).
 - Words: real New York place/transit/traffic wording and plain generic trade words (PIZZA, HOTEL, DINER, COFFEE, DELI, PARKING, SHOES, OPEN 24 HOURS, ON BROADWAY) are now allowed. Still no real brands, no invented brand names, no real people.
-- Still true: nobody runs, tests or syntax-checks anything. The game currently works for the director, so do not break it: keep exports and signatures, be conservative with plumbing, bold with form.
+- Artists still do not run, test or syntax-check anything (the lead may, see V4.md). The game currently works for the director, so do not break it: keep exports and signatures, be conservative with plumbing, bold with form.
 
 ## VERSION 3 LOOK (overrides anything above that disagrees)
 The director found v2 too comic-book. The game is now modern cinematic New York at dusk: stylised shapes and colours, but soft smooth shading, deep blue shade, a last warm glow down the cross streets, and neon billboards as the real light source (their colour falls on walls, people and damp asphalt).

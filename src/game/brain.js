@@ -62,7 +62,7 @@ import { rng } from '../kit.js';
 import { AVE, BOUNDS, BUILDINGS, Collide, CURB, CYCLE, STREETS, TKTS, WALK, eastLine, groundY, isRoad, westLine } from '../layout.js';
 import { LEAN } from '../style.js';
 import { PEOPLE } from '../people.js';
-import { buildWalkers, dice, fallen, kin, PHONE_CLIPS, Tour, walkGrid } from '../paths.js';
+import { buildWalkers, dice, fallen, holding, kin, Tour, walkGrid } from '../paths.js';
 import { LOOKS } from './looks.js';
 import { HIDEOUTS, hideoutOf } from '../city/hideout.js';
 
@@ -161,7 +161,7 @@ const TAGGED = { // words to look for in LOOKS tags, best first; the first one t
   courier: ['courier', 'delivery', 'bag', 'backpack', 'helmet'], beggar: ['blanket', 'beanie', 'worn', 'hood', 'beard'], costume: ['costume', 'mask', 'mascot', 'reaper'], tough: ['hood', 'hoodie', 'leather', 'beanie', 'dark'],
 };
 /** rare = looks nobody in the street may wear by accident (the police officer). */
-const kinds = (rare = false) => { const k = Object.keys(LOOKS).filter((n) => PEOPLE[n] && ordinary(n) && (rare || !PEOPLE[n].rare)).sort(); return k.length ? k : Object.keys(PEOPLE).filter(ordinary).sort(); };
+const kinds = (rare = false) => { const k = Object.keys(LOOKS).filter((n) => PEOPLE[n] && ordinary(n) && !PEOPLE[n].cane && (rare || !PEOPLE[n].rare)).sort(); return k.length ? k : Object.keys(PEOPLE).filter(ordinary).sort(); };
 const tagsOf = (kind) => (LOOKS[kind] && LOOKS[kind].tags) || [];
 
 /** Who is wanted this round. The briefing shows this person; every client gets the same answer. */
@@ -330,7 +330,7 @@ class Actor {
     this.ph = (bodies * .37) % 1; this.pr = 0; this.clip = clipFor(person, 'stand'); this.ct = 0; this.clip0 = null; this.ct0 = 0; this.rev = false; this.rev0 = false; this.down = null; this.gone = false; this.from = null; this.stuck = 0; this.veer = 0; this.vt = 0; this.ex = 0; this.ez = 0; this.goal = null; this.size = 1;
     const C = PEOPLE[person].clips, own = GAITS[bodies % GAITS.length]; this.gait = C[own] ? own : clipFor(person, 'walk'); // everybody has a walk of their own
     const f = fallen(C, dice(T.seed % 9973, this.i, 7)); this.pair = [clipFor(person, f[0]), clipFor(person, f[1])]; this.wish = null; this.wt = 0; this.wl = 0; this.turns = 0; this.scared = false; this.pin = false; this.tilt = 0; this.lay = undefined;
-    this.tel = false; this.way = null; this.ws = 0; this.wx = 0; this.wz = 0; this.wait = 0; this.tripped = -1e9; this.eye = { x, y: 1.6, z }; this.eyeK = 0;
+    this.tel = null; this.way = null; this.ws = 0; this.wx = 0; this.wz = 0; this.wait = 0; this.tripped = -1e9; this.eye = { x, y: 1.6, z }; this.eyeK = 0;
   }
   /** Take over from a passer-by in mid-movement: same walk, same foot, same height. */
   adopt(o, t) {
@@ -352,7 +352,7 @@ class Actor {
     out.x = this.px; out.y = this.py; out.z = this.pz; out.yaw = this.ya; out.s = this.size; out.lean = this.tilt; out.hide = this.gone; out.pin = this.pin; out.clip = this.clip; out.phase = this.phase(this.clip, this.ct, this.rev, t);
     const w = this.clip0 ? smooth(since(t, this.ct) / .28) : 1; if (w < 1) { out.clip2 = this.clip0; out.phase2 = this.phase(this.clip0, this.ct0, this.rev0, t); out.mix = 1 - w; } else { out.clip2 = null; out.phase2 = 0; out.mix = 0; }
     if (this.eyeK > .05) { out.gaze = this.eye; out.gazeK = this.eyeK; }
-    const tel = PHONE_CLIPS.has(this.clip); if (tel && !this.holds) { this.holds = 'phone'; this.tel = true; } else if (!tel && this.tel) { if (this.holds === 'phone') this.holds = null; this.tel = false; } // a passer-by on the telephone keeps it in the hand
+    const has = holding(out); if (has !== this.tel) { if (this.tel && this.holds === this.tel) this.holds = null; this.tel = null; if (has && !this.holds) this.holds = this.tel = has; } // a passer-by on the telephone keeps it in the hand
   }
 }
 
@@ -688,14 +688,14 @@ export class Brain {
     if (b.mode === 'tour') { // off on their own feet, somewhere safer, and back into the rhythm of the city
       if (!b.tour) { const y = out.y; b.tour = this.excursion(w, b, out); out.y = y; if (!b.tour) { b.mode = 'startle'; b.clip = kin(C, clipFor(w.person, 'cower'), b.r); b.turn = false; } }
       if (b.tour) {
-        const T = b.tour.T, c = out.clip, p = out.phase, y = out.yaw; if (u >= T && !b.open) { this.unbend(w); return false; } if (b.open && u >= T) b.back = true; b.tour.at(u, out); w.holds = PHONE_CLIPS.has(out.clip) ? 'phone' : null;
+        const T = b.tour.T, c = out.clip, p = out.phase, y = out.yaw; if (u >= T && !b.open) { this.unbend(w); return false; } if (b.open && u >= T) b.back = true; b.tour.at(u, out); w.holds = holding(out);
         const k = u < .3 ? 1 - smooth(u / .3) : b.open ? 0 : 1 - smooth((T - u) / .45); if (k > 0) { out.clip2 = c; out.phase2 = p; out.mix = k; out.yaw += turnTo(out.yaw, y) * k; } return true;
       }
     }
     // Freeze, then hurry along the own route until back in step with the clock. Nothing jumps and nobody leaves the pavement.
     const lag = ramp(u, .3) - 1.85 * ramp(u - b.hold, .5); if (lag <= 0) { if (u > b.hold) this.unbend(w); return false; }
     w.at(clockAt(t - lag), out); const m = b.amp ? b.amp * smooth(u / 1.5) * (1 - smooth((u - b.hold - .2) / 1.5)) : 0; if (m) { out.x += b.nx * m; out.z += b.nz * m; } const k = smooth(u / .35) * (1 - smooth((u - b.hold) / .45)); if (k <= 0) return true;
-    const c = clipFor(w.person, b.clip), d = clipDur(w.person, c); out.clip2 = c; out.phase2 = C[c].once ? Math.min(.999, u / d) : u / d; out.mix = k; if (k > .1) out.pin = false; if (k > .5 && PHONE_CLIPS.has(c)) w.holds = 'phone'; else if (k > .3) w.holds = null;
+    const c = clipFor(w.person, b.clip), d = clipDur(w.person, c); out.clip2 = c; out.phase2 = C[c].once ? Math.min(.999, u / d) : u / d; out.mix = k; if (k > .1) out.pin = false; if (k > .3) w.holds = holding(out);
     if (b.turn) out.yaw += turnTo(out.yaw, Math.atan2(b.x - out.x, b.z - out.z)) * k; if (b.eye) { out.gaze = b.eye; out.gazeK = k * .9; }
     if (b.amp) { // a few steps backwards, eyes on the thing they back away from
       const g = clipFor(w.person, 'walk'), q = -m / strideOf(w.person, g);
@@ -1049,7 +1049,7 @@ export class Brain {
     if (this.ox !== null && dt > 0) { const vx = (me.x - this.ox) / dt, vz = (me.z - this.oz) / dt, k = 1 - Math.exp(-dt * 8), far2 = Math.hypot(vx, vz) > 12; this.vx += ((far2 ? 0 : vx) - this.vx) * k; this.vz += ((far2 ? 0 : vz) - this.vz) * k; } this.ox = me.x; this.oz = me.z;
     this.wriggle = me.wriggle !== undefined ? me.wriggle : this.wriggle + (me.speed > .3 ? dt * 3 : 0); this.stillFor = me.speed < .3 ? this.stillFor + dt : 0;
 
-    const Q = this.target, o = this.o; o.hide = false; Q.at(t, o); Q.px = o.x; Q.pz = o.z; Q.pyaw = o.yaw; { const s = Q.active(t), u = s ? since(t, s.t0) : 0, tel = PHONE_CLIPS.has(o.clip) && !(o.clip2 && o.mix > .5) || !!o.clip2 && o.mix > .5 && PHONE_CLIPS.has(o.clip2); Q.holds = Q.dead ? null : s && s.mode === 'shoot' && u > .3 && u < 6 ? 'pistol' : tel ? 'phone' : null; }
+    const Q = this.target, o = this.o; o.hide = false; Q.at(t, o); Q.px = o.x; Q.pz = o.z; Q.pyaw = o.yaw; { const s = Q.active(t), u = s ? since(t, s.t0) : 0, tel = holding(o); Q.holds = Q.dead ? null : s && s.mode === 'shoot' && u > .3 && u < 6 ? 'pistol' : tel; }
     const pose = this.pose || (this.pose = { x: 0, y: 0, z: 0, yaw: 0, kind: '', clip: '', phase: 0, dead: false }); pose.x = o.x; pose.y = o.y ?? CURB; pose.z = o.z; pose.yaw = o.yaw; pose.kind = Q.person; pose.clip = o.clip; pose.phase = o.phase; pose.dead = !!Q.dead;
     { const s = Q.active(t), k = !Q.dead && !s && this.toTarget < TUNE.target.see ? clamp(this.suspicion * 2 - .15, 0, 1) : 0; Q.eye.x = me.x; Q.eye.y = (me.y ?? CURB) + 1.6; Q.eye.z = me.z; Q.eyeK += (k - Q.eyeK) * (1 - Math.exp(-dt * 5)); }
 

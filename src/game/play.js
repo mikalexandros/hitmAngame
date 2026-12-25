@@ -14,6 +14,7 @@ import { Builder, mix } from '../kit.js';
 import { BUILDINGS, TKTS, groundY, isRoad } from '../layout.js';
 import { PEOPLE } from '../people.js';
 import { buildWalkers } from '../paths.js';
+import { ITEMS } from '../items.js';
 import { TRASH } from '../city/trash.js';
 import { FURNITURE } from '../city/props.js';
 import { hideoutOf } from '../city/hideout.js';
@@ -105,7 +106,7 @@ class Bits {
     this.pile.end();
   }
 }
-const inHand = { pistol: new THREE.Matrix4().makeRotationX(PI / 2).setPosition(.022, -.095, .035), phone: new THREE.Matrix4().makeTranslation(.026, -.10, .006), bag: new THREE.Matrix4().makeTranslation(.018, -.095, .01) };
+const inHand = { ...Object.fromEntries(Object.entries(ITEMS).map(([k, I]) => [k, I.at])), pistol: new THREE.Matrix4().makeRotationX(PI / 2).setPosition(.022, -.095, .035), phone: new THREE.Matrix4().makeTranslation(.026, -.10, .006), bag: new THREE.Matrix4().makeTranslation(.018, -.095, .01) };
 class Street {
   constructor(ctx) {
     const W = ctx.scene, M = ctx.paintMat, make = (fill) => { const b = new Builder(); fill(b); return b.geometry(); };
@@ -116,7 +117,7 @@ class Street {
     const flame = make((b) => { b.paint(mix(PAL.lamp, PAL.white, .5), { glow: 2.6 }).ball({ r: .06, z: .05, sz: 1.5, seg: 8, rows: 5 }); b.paint(mix(PAL.lamp, PAL.ochre, .5), { glow: 1.8 }); for (let i = 0; i < 5; i++) { const a = i / 5 * TAU + .4; b.tube([[Math.cos(a) * .02, Math.sin(a) * .02, .02], [Math.cos(a) * .10, Math.sin(a) * .10, .12]], (t) => .022 * (1 - t) + .001, 5); } });
     const line = make((b) => b.paint(mix(PAL.lamp, PAL.white, .4), { glow: 1.4 }).box({ w: .012, h: .012, d: 1, y: -.006, z: .5 }));
     const shell = make((b) => b.paint(PAL.ochre, { gloss: .6 }).at({ y: -.009 }, () => b.lathe([[.0040, 0], [.0048, .001], [.0046, .018], [.0036, .0185]], 7))), clod = make((b) => b.paint(mix(PAL.concrete, PAL.umber, .35)).ball({ r: 1, seg: 7, rows: 5 }));
-    this.items = { pistol: new Pile(W, gun, M, 28), phone: new Pile(W, phone, M, 48), bag: new Pile(W, bag, M, 8) }; this.star = new Pile(W, star, M, 6, false); this.flame = new Pile(W, flame, M, 6, false); this.line = new Pile(W, line, M, 6, false);
+    this.items = { pistol: new Pile(W, gun, M, 28), phone: new Pile(W, phone, M, 48), bag: new Pile(W, bag, M, 8) }; for (const [k, I] of Object.entries(ITEMS)) this.items[k] = new Pile(W, make(I.make), M, I.cap); this.star = new Pile(W, star, M, 6, false); this.flame = new Pile(W, flame, M, 6, false); this.line = new Pile(W, line, M, 6, false);
     this.shells = new Bits(W, shell, M, 12); this.dust = new Bits(W, clod, M, low(ctx) ? 40 : 90);
     this.shots = Array.from({ length: 6 }, () => ({ t: 0, x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, own: false })); this.si = 0;
     // Threat cars borrow their bodies from the cars that already stand in the street.

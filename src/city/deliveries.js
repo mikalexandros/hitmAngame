@@ -375,7 +375,10 @@ const LOOKS = [
   { brand: 'manu', who: 'woman', hat: 'full', skin: mix(PAL.skinA, PAL.umber, .30), hair: PAL.hairA }, { brand: 'manu', who: 'man', hat: 'full', skin: PAL.skinA, hair: null },
   { brand: 'beau', who: 'woman', hat: 'open', skin: mix(PAL.skinB, PAL.umber, .62), hair: PAL.hairA }, { brand: 'beau', who: 'man', hat: 'open', skin: mix(PAL.skinB, PAL.skinA, .35), hair: null },
   { brand: 'beau', who: 'man', hat: 'full', skin: mix(PAL.skinA, PAL.umber, .40), hair: null }, { brand: 'beau', who: 'woman', hat: 'full', skin: mix(PAL.skinB, PAL.skinA, .5), hair: mix(PAL.hairB, PAL.umber, .5) },
+  { brand: 'manu', who: 'woman', hat: 'open', skin: mix(PAL.skinA, PAL.umber, .74), hair: PAL.ink }, { brand: 'manu', who: 'man', hat: 'full', skin: mix(PAL.skinB, PAL.umber, .20), hair: null },
+  { brand: 'beau', who: 'man', hat: 'open', skin: mix(PAL.skinA, PAL.umber, .66), hair: null }, { brand: 'beau', who: 'woman', hat: 'full', skin: mix(PAL.skinB, PAL.umber, .40), hair: mix(PAL.hairA, PAL.ink, .4) },
 ];
+const riders = (brand, hat) => LOOKS.flatMap((l, i) => (l.brand === brand && l.hat === hat ? [i] : []));
 const joints = (who) => Object.fromEntries(PEOPLE[who].bones.map((k) => [k.name, k.pos]));
 const sources = new Map();
 
@@ -639,7 +642,7 @@ function kerbSpot(st, c) {
 
 function planRide(w) {
   const r = rng(9001 + w * 13); if (r() > .42) return null;
-  const odd = w % 2, kr = r(), kind = kr < .5 ? 'bicycle' : kr < .8 ? 'moped' : 'motorbike', brand = r() < .52 ? 'manu' : 'beau', V = RIDE[kind], look = LOOKS.findIndex((l) => l.brand === brand && l.hat === (kind === 'bicycle' ? 'open' : 'full')) + (r() < .5 ? 0 : 1);
+  const odd = w % 2, kr = r(), kind = kr < .5 ? 'bicycle' : kr < .8 ? 'moped' : 'motorbike', brand = r() < .52 ? 'manu' : 'beau', V = RIDE[kind], crew = riders(brand, kind === 'bicycle' ? 'open' : 'full'), look = crew[Math.floor(r() * crew.length)];
   const X = GAPS[odd] + (hash(w, 41) - .5) * .18, vc = V.v * (.94 + r() * .14), ar = r(), act = ar < .38 ? 'through' : kind === 'motorbike' ? 'phone' : odd ? (ar < .72 ? 'phone' : 'wait') : ar < .80 ? 'deliver' : 'phone', n = act === 'through' ? 0 : odd ? (r() < .5 ? 47 : 46) : 45, st = n && STOPS[n], seed = Math.floor(r() * 1e6);
   const jitter = r(), wait = r(), lineOf = (s) => s.z - (s.n === 42 ? 14.95 : 10.6);
 

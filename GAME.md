@@ -12,7 +12,7 @@
 ## Principles
 - `t` = shared clock `(Date.now()/1000)%172800`. Happenings and crowd are pure functions of (t, seed). Things players cause travel as events.
 - `rng(seed)` from kit.js for anything shared; Math.random only for private cosmetics.
-- Nobody runs, tests or syntax-checks anything (the director does that). Re-read instead.
+- Artists do not run, test or syntax-check anything; re-read instead. The lead may run and look at the game privately (V4.md, Rules).
 - Per frame: no allocation in hot loops, no new materials or lights. All meshes use `paint()` from style.js, or a ShaderMaterial that follows its rules. No THREE lights.
 
 ## Interiors
