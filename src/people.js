@@ -120,11 +120,11 @@ function lock(b, pts, w, t, rows) {
 const EYE = [.0301, .1285, .068], MOUTH = .0520;
 const LID = .0128, LID_BACK = -.010; // the upper lids are modelled drawn up by LID and tucked under the brow by LID_BACK: open eyes need no clip at all
 
-/** The head, its ears, neck, eyes, lids, brows and mouth. W gives eyes and lids their own bones. */
+/** The head, its ears, neck, eyes, lids, brows and mouth. W gives eyes and lids their own bones. Rigs with more bones in the face (cast.js) also give W.brow(side), W.lip(height of the mouth at x), and W.shut: their lids are modelled closed. */
 function buildHead(b, H, lod, W, D) {
   const { tone, block } = H, m = block.head(lod ? 'far' : 'near'), skin = tone.skin, warm = mix(skin, PAL.brick, tone.dark ? .16 : .26), below = mix(skin, PAL.umber, .10);
   // Nose, cheeks and ears are a little redder than the rest; stubble lies round the mouth and along the jaw.
-  put(b, m, { move: (X, k, o) => H.warp(X[k], X[k + 1], X[k + 2], X[k + 4], X[k + 5], X[k + 6], o), bones: (X, k) => W.nape(X[k + 1] * D.headS + D.headY, X[k + 6]), paint: (X, k) => {
+  put(b, m, { move: (X, k, o) => H.warp(X[k], X[k + 1], X[k + 2], X[k + 4], X[k + 5], X[k + 6], o), bones: (X, k) => W.nape(X[k + 1] * D.headS + D.headY, X[k + 6], X[k], X[k + 1], X[k + 2]), paint: (X, k) => {
     const x = Math.abs(X[k]), y = X[k + 1], z = X[k + 2], red = Math.max(.60 * ss(0, .024, X[k + 4]) * bell(y - .098, .026), .36 * bell(x - .0565, .024) * bell(y - .084, .020) * ss(.03, .06, z), .42 * X[k + 5]); let c = skin;
     if (red > .02) c = mix(c, warm, red); if (tone.beard) { const a = tone.beard * ss(.078, .060, y) * ss(-.030, -.004, y) * ss(-.03, .02, z) * (1 - .6 * bell(x, .016) * bell(y - .040, .008)); if (a > .01) c = mix(c, PAL.umber, a); }
     return X[k + 6] > .5 ? mix(c, below, ss(.02, -.04, y)) : c;
@@ -133,20 +133,22 @@ function buildHead(b, H, lod, W, D) {
   const { eye: Y, form, dot } = H, face = frontOf(form), base = b.skin;
   for (const s of [1, -1]) b.at({ sx: s }, () => {
     b.skin = W.eye(s); b.at({ x: dot.x, y: dot.y, z: dot.z, ry: dot.yaw, rz: Y.lean }, () => { b.paint(tone.eye, { gloss: .16 }).ball({ r: 1, sx: Y.w, sy: Y.h, sz: .0044, seg: lod ? 6 : 12, rows: lod ? 3 : 6 }); if (!lod) b.at({ x: s * Y.w * .28, y: Y.h * .38, z: .0036 }, () => b.paint(PAL.white, { glow: .10 }).ball({ r: 1, sx: .00135, sy: .00135, sz: .0011, seg: 5, rows: 3 })); });
-    if (!lod) { b.skin = W.lid(s); b.at({ x: dot.x, y: dot.y + LID, z: dot.z + LID_BACK - .0006, ry: dot.yaw }, () => b.paint(mix(skin, warm, .25)).ball({ r: 1, sx: Y.w * 1.24, sy: Y.h * 1.18, sz: .0060, seg: 10, rows: 5 })); }
+    if (!lod) { b.skin = W.lid(s); b.at({ x: dot.x, y: dot.y + (W.shut ? 0 : LID), z: dot.z + (W.shut ? 0 : LID_BACK) - .0006, ry: dot.yaw }, () => b.paint(mix(skin, warm, .25)).ball({ r: 1, sx: Y.w * 1.24, sy: Y.h * 1.18, sz: .0060, seg: 10, rows: 5 })); }
     b.skin = base;
     // Brows lie on the skin like two strokes of a broad pen.
+    if (W.brow) b.skin = W.brow(s);
     const up = s * H.asym * .5, L = H.brow.map(([x, y, h, t]) => { const q = face(x, y + up); return { q: [q[0], q[1], q[2] + t * .30], h, t }; }), n = lod ? 5 : 9;
     b.paint(tone.brow).loft((lod ? [0, 1, 2, 3] : [0, .35, .7, 1, 1.5, 2, 2.5, 3]).map((u) => { const i = Math.min(2, Math.floor(u)), v = u - i, P = L[i], Q = L[i + 1], c = [0, 1, 2].map((k) => lerp(P.q[k], Q.q[k], v)), h = lerp(P.h, Q.h, v), t = lerp(P.t, Q.t, v), y = c[1] + (Math.sin(Math.PI * v) * .0006); return Array.from({ length: n }, (_, j) => { const a = j / n * TAU; return [c[0], y + Math.cos(a) * h, c[2] + Math.sin(a) * t]; }); }));
-    if (lod) return;
+    b.skin = base; if (lod) return;
     if (H.female) b.paint(tone.eye).tube([[-.55, .86], [.10, 1.08], [.70, .82], [1.18, .52], [1.52, .66]].map(([u, v]) => { const x = dot.x + u * Y.w, y = dot.y + v * Y.h, q = face(x, y); return [x, y, q[2] + .0024]; }), taper([.0003, .0008, .0011, .0011, .0002]), 5);
     if (Y.bag) b.paint(mix(skin, PAL.umber, .20)).tube([-.9, -.35, .3, .85].map((u) => { const x = dot.x + u * Y.w * 1.2, y = dot.y - Y.h * (1.75 - .35 * u * u); return [x, y, face(x, y)[2] + .0001]; }), taper([.0002, .0009, .0009, .0002]), 4);
   });
   // The mouth is one line; colour on the lips where the look has some.
   const w = F2(H.F.lipW), at = (u, v, o) => { const q = face(u * w, MOUTH + H.low + tone.smile * u * u + H.asym * .35 * u + v); return [q[0], q[1], q[2] + o]; };
+  if (W.lip) b.skin = W.lip((x) => { const u = clamp(x / w, -1, 1); return MOUTH + H.low + tone.smile * u * u + H.asym * .35 * u; }, w);
   if (tone.lips && !lod) { b.paint(tone.lips);
     for (const [a, c, k] of [[.0012, .0040, .0011], [-.0006, -.0058, .0018]]) b.loft([-1, -.72, -.36, 0, .36, .72, 1].map((u) => { const e = Math.sqrt(Math.max(.02, 1 - u * u)), dip = a > 0 ? 1 - .22 * bell(u, .14) : 1; return [[0, -.0014], [0, k * .55], [.35, k], [.72, k * .72], [1, -.0014]].map(([v, o]) => at(u * .90, lerp(a, c * dip, v) * e, o * e - .0002)); }), {}); }
-  b.paint(tone.line).tube((lod ? [-1, 0, 1] : [-1, -.66, -.33, 0, .33, .66, 1]).map((u) => at(u, 0, .0002)), lod ? .0022 : taper([.0006, .0015, .0019, .0020, .0019, .0015, .0006]), lod ? 3 : 6);
+  b.paint(tone.line).tube((lod ? [-1, 0, 1] : [-1, -.66, -.33, 0, .33, .66, 1]).map((u) => at(u, 0, .0002)), lod ? .0022 : taper([.0006, .0015, .0019, .0020, .0019, .0015, .0006]), lod ? 3 : 6); b.skin = base;
 }
 const F2 = (lipW) => .0252 + (lipW - .0240) * 1.2;
 
@@ -1947,7 +1949,7 @@ export const VARIANTS = {
   fall: [['fall', 'dead'], ['fall2', 'dead2'], ['fall3', 'dead3']],
 };
 // The workshop, for game/escorts.js: same figures and solver, another set of clips.
-export { MAN, WOMAN, MAN_POSED, WOMAN_POSED, MAN_WALK, WOMAN_WALK, MAN_STAND, WOMAN_STAND, buildMan, buildWoman, headFor, frontOf, patch, curve, gait, walk, standHips, standUpper, stance, plant, reach, room, part };
+export { MAN, WOMAN, MAN_POSED, WOMAN_POSED, MAN_WALK, WOMAN_WALK, MAN_STAND, WOMAN_STAND, buildMan, buildWoman, headFor, buildHead, glasses, LID, LID_BACK, MOUTH, frontOf, patch, curve, gait, walk, standHips, standUpper, stance, plant, reach, room, part };
 
 
 export { Pose, touch, fingers, eyes, lids, blinks, takeOut, swell, legSize, onFace, handWay, lineOf, attention };

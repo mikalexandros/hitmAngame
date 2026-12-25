@@ -83,7 +83,7 @@ export function put(b, m, { move = null, paint, tag = null, bones = null, gloss 
   for (let i = 0; i < n; i++) { const at = i * k; if (move) move(X, at, o); else { o[0] = X[at]; o[1] = X[at + 1]; o[2] = X[at + 2]; } P[i * 3] = o[0]; P[i * 3 + 1] = o[1]; P[i * 3 + 2] = o[2]; }
   for (let t = 0; t < T.length; t += 3) { const p = T[t] * 3, q = T[t + 1] * 3, r = T[t + 2] * 3, ux = P[q] - P[p], uy = P[q + 1] - P[p + 1], uz = P[q + 2] - P[p + 2], vx = P[r] - P[p], vy = P[r + 1] - P[p + 1], vz = P[r + 2] - P[p + 2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; N[p] += x; N[p + 1] += y; N[p + 2] += z; N[q] += x; N[q + 1] += y; N[q + 2] += z; N[r] += x; N[r + 1] += y; N[r + 2] += z; }
   const seen = new Map(), W = bones ? new Array(n) : null, vert = (i, g) => {
-    const key = g * 1e6 + i; let v = seen.get(key); if (v !== undefined) return v; const at = i * k, x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; b.paint(typeof paint === 'function' ? paint(X, at, g) : paint, { gloss }); const a = lerp(1, X[at + 3], ao), c = [b.c[0] * lerp(a, 1, .10), b.c[1] * a, b.c[2] * lerp(a, 1, .06)];
+    const key = g * 1e6 + i; let v = seen.get(key); if (v !== undefined) return v; const at = i * k, x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; b.paint(typeof paint === 'function' ? paint(X, at, g) : paint, { gloss: typeof gloss === 'function' ? gloss(g) : gloss }); const a = lerp(1, X[at + 3], ao), c = [b.c[0] * lerp(a, 1, .10), b.c[1] * a, b.c[2] * lerp(a, 1, .06)];
     if (bones) { const w = W[i] ||= bones(X, at, x, y, z); b.skin = () => w; } v = b.vert(x, y, z, N[i * 3], N[i * 3 + 1], N[i * 3 + 2], c); seen.set(key, v); return v;
   };
   for (let t = 0; t < T.length; t += 3) { let g = 0; if (tag) { for (let q = 0; q < k; q++) M[q] = (X[T[t] * k + q] + X[T[t + 1] * k + q] + X[T[t + 2] * k + q]) / 3; g = tag(M, 0); } b.tri(vert(T[t], g), vert(T[t + 1], g), vert(T[t + 2], g)); }
@@ -134,6 +134,8 @@ export function blockOf(D) {
     }),
     /** Left hand, origin on the wrist, in hand units like HAND of anatomy.js. 4 how much of it is finger. Its weights lie beside it: bones[i] = [name, weight, ...] without l or r. */
     hand: once((kind) => handPart(M.hand, COUNT.hand[kind], B)),
+    /** The same hand with straight fingers, for skeletons with a bone in every finger. 4 finger or palm · 5 way along the finger, 0 knuckle, 1 tip · 6 which: 0 to 3 from the index, 4 the thumb, -1 wrist and palm. */
+    open: once((kind) => handPart(M.hand, COUNT.hand[kind], B, FLAT)),
     /** 4 how far the nose stands out of the face · 5 ear · 6 neck. In head units: chin 0, top .2355. */
     head: once((kind) => {
       const H = B.face(), m = headMesh(kind, H.net), h = HEAD, dark = (x, y, z) => H.skin(x / h, y / h, z / h) * h;
@@ -152,18 +154,26 @@ export function blockOf(D) {
   blocks.set(D.K, B); return B;
 }
 
-function handPart({ fat, long, palm: [pw, pt], web, tip }, target, B) {
-  const N = HAND.names, F = {}, side = [0, 0, 1], cuff = .03;
+const FLAT = [[.02, .04, .13, 0], [.02, .04, .14, 0], [.02, .04, .15, 0], [.02, .04, .16, 0]];
+function handPart({ fat, long, palm: [pw, pt], web, tip }, target, B, flat = null) {
+  const N = HAND.names, F = {}, side = [0, 0, 1], cuff = .03, tips = flat ? B.openTips = {} : B.tips;
   N.forEach((name, i) => {
-    const g = HAND.digit[name], [c0, c1, c2, sp = 0] = HAND.poses.relaxed.f[i], a = g.splay + sp, way = (c) => [-Math.sin(c), -Math.cos(a) * Math.cos(c), Math.sin(a) * Math.cos(c)], L = g.L * long, r = g.r * fat, go = (p, d, l) => p.map((q, j) => q + d[j] * l);
+    const g = HAND.digit[name], [c0, c1, c2, sp = 0] = (flat || HAND.poses.relaxed.f)[i], a = g.splay + sp, way = (c) => [-Math.sin(c), -Math.cos(a) * Math.cos(c), Math.sin(a) * Math.cos(c)], L = g.L * long, r = g.r * fat, go = (p, d, l) => p.map((q, j) => q + d[j] * l);
     const A = [g.at[0], g.at[1], g.at[2] * pw], Bk = go(A, way(c0), L * .475), Ck = go(Bk, way(c0 + c1), L * .27), T = go(Ck, way(c0 + c1 + c2), Math.max(.004, L * .255 - r * .8)), S0 = [A[0] * .4, A[1] + .034, A[2] * .84];
-    const bent = c0 + c1 + c2, up = r * .80; B.tips[name] = [T[0] + Math.cos(bent) * up, T[1] - Math.sin(bent) * up, T[2], -bent];
+    const bent = c0 + c1 + c2, up = r * .80; tips[name] = [T[0] + Math.cos(bent) * up, T[1] - Math.sin(bent) * up, T[2], -bent];
     F[name] = limb([[...S0, r * .9], [...A, r * 1.04], [...Bk, r * .98], [...Ck, r * .90], [...T, r * lerp(.66, .84, tip)]], { side, n: 16 });
   });
   const th = HAND.thumb, thumb = limb([[-.002, -.012, .010, .013], [-.0075, -.034, .031, .0150], [-.0135, -.056, .0455, .0118], [-.0205, -.078, .0530, .0104], [-.0265, -.0965, .0560, .0084]].map(([x, y, z, r], i) => [x, y * lerp(1, long, .5), z * lerp(1, pw, .8), r * lerp(fat, 1, i ? 0 : .5)]), { side, n: 16 });
   const heel = limb([[0, cuff, 0, .0245 * pw, .0190 * pt], [0, .004, 0, .0265 * pw, .0180 * pt], [0, -.030, .001, .0365 * pw, .0160 * pt], [0, -.066, .001, .0400 * pw, .0138 * pt], [0, -.082, .001, .0385 * pw, .0120 * pt]], { side, ends: [0, .8], n: 18 });
   const f = (x, y, z) => { let d = 1; if (y < -.03) for (const n of N) d = smin(d, F[n](x, y, z), .0018); d = smin(d, thumb(x, y, z), .003); return smin(d, heel(x, y, z), web); };
-  const net = B.handNet ||= skinOf({ f, box: [-.075, -.19 * long, -.055 * pw, .035, cuff + .01, .075 * pw], cell: .0050, twin: false }), m = thinned(net, target), out = part(m, shade(m, f, .5, .5), ['finger']), n = m.V.length / 3; out.bones = [];
+  const net = B[flat ? 'openNet' : 'handNet'] ||= skinOf({ f, box: [-.075, -.19 * long, -.055 * pw, .035, cuff + .01, .075 * pw], cell: .0050, twin: false }), m = thinned(net, target), out = part(m, shade(m, f, .5, .5), flat ? ['finger', 'along', 'who'] : ['finger']), n = m.V.length / 3; out.bones = [];
+  if (flat) {
+    for (let i = 0; i < n; i++) {
+      const q = [m.V[i * 3], m.V[i * 3 + 1], m.V[i * 3 + 2]], dt = thumb(...q), O = N.map((name) => [name, F[name](...q)]).sort((a, b) => a[1] - b[1]), own = q[1] > -.012 ? null : dt < O[0][1] - .001 ? 'Thumb' : O[0][0], g = own === 'Thumb' ? th : own && HAND.digit[own], d = own === 'Thumb' ? th.d : g && [0, -Math.cos(g.splay), Math.sin(g.splay)];
+      const l = own ? ((q[0] - g.at[0]) * d[0] + (q[1] - g.at[1]) * d[1] + (q[2] - g.at[2] * pw) * d[2]) / (g.L * (own === 'Thumb' ? 1 : long)) : -1; out.X[i * out.k + 6] = own ? own === 'Thumb' ? 4 : N.indexOf(own) : -1; out.X[i * out.k + 4] = own ? ss(-.05, .08, l) : 0; out.X[i * out.k + 5] = l;
+    }
+    return out;
+  }
   for (let i = 0; i < n; i++) {
     const q = [m.V[i * 3], m.V[i * 3 + 1], m.V[i * 3 + 2]], W = ss(cuff - .002, cuff - .035, q[1]); if (W < .99) { out.bones.push(['ForeArm', 1 - W, 'Hand', W]); continue; }
     const dt = thumb(...q), O = N.map((name) => [name, F[name](...q)]).sort((a, b) => a[1] - b[1]); if (dt < O[0][1] - .001) { const t = ss(.004, .036, (q[0] - th.at[0]) * th.d[0] + (q[1] - th.at[1]) * th.d[1] + (q[2] - th.at[2] * pw) * th.d[2]); out.bones.push(['Hand', 1 - t, 'Thumb', t]); continue; }
