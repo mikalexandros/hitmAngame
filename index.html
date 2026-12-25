@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Times Square</title>
+<meta name="claude:search" content="A first-person 3D walk through Times Square in New York, from 42nd to 48th Street, at dusk under the neon signs, in a cinematic film look with a moving crowd and traffic. Walk alone or with up to 4 players using a party code. First build of a co-op hitman game.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@600;800&display=swap">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#191b20;color:#f5efe2;font:600 16px/1.4 Overpass,Arial,sans-serif;-webkit-user-select:none;user-select:none}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:0}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:clamp(20px,5vw,64px);background:linear-gradient(0deg,rgba(18,19,23,.86),rgba(18,19,23,.1) 62%);transition:opacity .5s}
+h1{margin:0 0 20px;font-weight:800;font-size:clamp(40px,8vw,104px);line-height:.92;letter-spacing:-.03em}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;visibility:hidden}
+.ready .row{visibility:visible}
+form{display:flex;margin:0}
+button,input{font:inherit;color:inherit;border:0;border-radius:3px;height:52px;padding:4px 22px 0}
+button{background:#cf2f1d;cursor:pointer}
+button:hover{background:#e23a26}
+button:disabled{opacity:.5;cursor:default}
+input{width:150px;background:#f5efe2;color:#191b20;border-radius:3px 0 0 3px;-webkit-user-select:text;user-select:text}
+input::placeholder{color:#6e6c6a}
+#go{border-radius:0 3px 3px 0;background:#1f4a3c}
+#go:hover{background:#2a604e}
+:focus-visible{outline:3px solid #f0ad17;outline-offset:2px}
+#note{min-height:24px;margin:14px 0 0}
+#keys{margin:4px 0 0;opacity:.8}
+#track{height:4px;width:min(420px,70vw);background:rgba(245,239,226,.2);margin-top:6px}
+#bar{height:100%;background:#f0ad17;transform:scaleX(0);transform-origin:0 0}
+.ready #track,.failed #track{display:none}
+.in #start{opacity:0;pointer-events:none;visibility:hidden;transition:opacity .5s,visibility 0s .5s}
+.in .row{visibility:hidden;transition:visibility 0s .5s}
+#party{position:fixed;z-index:9;pointer-events:none;left:18px;top:16px;opacity:.85;text-shadow:0 1px 3px #000}
+#hud{position:fixed;inset:0;z-index:8;pointer-events:none;visibility:hidden;text-shadow:0 1px 3px #000}
+.in #hud{visibility:visible}
+#hud>*{position:absolute}
+#edge,#left,#right,#hurt,#veil{inset:0;opacity:0}
+#edge{background:radial-gradient(ellipse at 50% 46%,rgba(18,19,23,0) 46%,rgba(18,19,23,.92) 100%)}
+#left{background:linear-gradient(90deg,rgba(18,19,23,.85),rgba(18,19,23,0) 30%)}
+#right{background:linear-gradient(270deg,rgba(18,19,23,.85),rgba(18,19,23,0) 30%)}
+#hurt{background:radial-gradient(ellipse at 50% 46%,rgba(107,42,38,0) 42%,rgba(107,42,38,.9) 100%)}
+#veil{background:#000}
+#dot{left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:#f5efe2;opacity:0;box-shadow:0 0 2px #000}
+#life{left:18px;bottom:20px;width:120px;height:4px;background:rgba(245,239,226,.2);opacity:0;transition:opacity .6s}
+#lifeBar{height:100%;background:#cf2f1d;transform-origin:0 0}
+#ammo{right:20px;bottom:14px;font-weight:800;font-size:22px;opacity:0;transition:opacity .25s}
+#hint{left:0;right:0;bottom:clamp(20px,6vh,60px);text-align:center;opacity:0;transition:opacity .3s}
+#word{left:0;right:0;top:36%;text-align:center;font-weight:800;font-size:clamp(32px,6vw,72px);line-height:1;letter-spacing:-.02em;opacity:0;transition:opacity .4s}
+#pic{right:20px;top:20px;width:min(30vw,240px);height:auto;border:6px solid #f5efe2;opacity:0;transform:translateY(-12px) rotate(1.5deg);transition:opacity .2s,transform .2s}
+#pic.on{opacity:1;transform:rotate(1.5deg)}
+.pad{display:none;pointer-events:auto;touch-action:none;width:68px;height:68px;padding:3px 0 0;border-radius:50%;font-size:14px;background:rgba(25,27,32,.55);border:2px solid rgba(245,239,226,.55);text-shadow:none}
+.pad:hover,.pad:active{background:rgba(25,27,32,.8)}
+.touch .pad.on{display:block}
+#padGun{right:20px;bottom:128px}#padFire{right:96px;bottom:60px;width:84px;height:84px;background:rgba(207,47,29,.6)}#padPic{right:20px;top:20px}#padPress{right:40px;bottom:70px;width:96px;height:96px}
+.touch #pic{right:100px}
+#stop{display:none;pointer-events:auto;left:14px;top:12px;width:48px;height:48px;padding:0;border-radius:50%;background:rgba(25,27,32,.55)}
+#stop::before{content:"";display:block;width:14px;height:16px;margin:auto;border:solid #f5efe2;border-width:0 5px}
+.touch #stop{display:block}.touch #party{left:74px;top:24px}
+#view{transition:filter .55s,transform 1.4s cubic-bezier(.16,1,.3,1);transform:none}
+.paused #view{filter:saturate(.45) brightness(.5) contrast(1.12);transform:scale(1.06) translate(calc(var(--mx,0)*-.7%),calc(var(--my,0)*-.7%))}
+#hud{transition:opacity .25s}.paused #hud{opacity:0}
+#pause{--c:#4debdb;--y:0px;--h:80px;position:fixed;inset:0;z-index:12;overflow:hidden;visibility:hidden;pointer-events:none;transition:visibility 0s .45s}
+.paused #pause{visibility:visible;pointer-events:auto;transition:none}
+#pause::before,#pause::after{content:"";position:absolute;left:0;right:0;height:9vh;background:#0c0d11;transform:translateY(-101%);transition:transform .4s cubic-bezier(.5,0,.8,.4)}
+#pause::before{top:0}#pause::after{bottom:0;transform:translateY(101%)}
+.paused #pause::before,.paused #pause::after{transform:none;transition:transform .7s cubic-bezier(.16,1,.3,1)}
+#choices{position:absolute;left:clamp(30px,8vw,130px);top:50%;display:flex;flex-direction:column;align-items:flex-start;padding-left:clamp(22px,3vw,44px);transform:translate(calc(var(--mx,0)*7px),calc(-50% + var(--my,0)*5px));transition:transform .5s cubic-bezier(.16,1,.3,1)}
+#glow{position:absolute;left:-46vw;top:0;width:104vw;height:80vh;margin-top:-40vh;pointer-events:none;background:radial-gradient(closest-side,var(--c),transparent);mix-blend-mode:screen;opacity:0;transform:translateY(calc(var(--y) + var(--h)/2));transition:transform .55s cubic-bezier(.16,1,.3,1),opacity .4s}
+.paused #glow{opacity:.2;transition:transform .55s cubic-bezier(.16,1,.3,1),opacity .9s .25s}
+#tube{position:absolute;left:0;top:0;width:6px;height:var(--h);border-radius:3px;background:#fffaf0;box-shadow:0 0 0 1px var(--c),0 0 12px 2px var(--c),0 0 46px 6px var(--c);transform:translateY(var(--y)) scaleY(0);transition:transform .25s,height .4s,box-shadow .35s}
+.paused #tube{transform:translateY(var(--y)) scaleY(.74);transition:transform .5s cubic-bezier(.3,1.5,.5,1),height .4s,box-shadow .35s;animation:strike .5s .2s both}
+#choices button{position:relative;height:auto;padding:.05em .1em 0 0;background:none;font-weight:800;font-size:clamp(46px,min(9vw,14vh),124px);line-height:1;letter-spacing:-.035em;text-align:left;white-space:nowrap;outline:0;color:rgba(245,239,226,.42);opacity:0;transform:translateX(-46px);transition:color .25s,text-shadow .35s,opacity .2s,transform .3s}
+.paused #choices button{opacity:1;transform:none;transition:color .25s,text-shadow .35s,opacity .4s var(--d),transform .75s cubic-bezier(.16,1,.3,1) var(--d)}
+.paused #choices button.lit{color:#fffaf0;transform:translateX(12px);text-shadow:0 0 2px var(--c),0 0 18px var(--c),0 0 70px var(--c)}
+.paused #choices button:disabled{color:rgba(245,239,226,.16)}
+#friends{position:absolute;left:clamp(52px,11vw,174px);bottom:calc(9vh + 22px);margin:0;opacity:.75}
+#photo{position:absolute;right:clamp(24px,9vw,150px);top:50%;width:min(24vw,270px);height:auto;border:8px solid #f5efe2;border-bottom-width:30px;background:#191b20;box-shadow:0 24px 60px rgba(0,0,0,.6);opacity:0;transform:translate(60px,-40%) rotate(9deg);transition:opacity .25s,transform .4s}
+.paused #photo{opacity:1;transform:translate(calc(var(--mx,0)*-14px),calc(-50% + var(--my,0)*-9px)) rotate(2.5deg);transition:opacity .4s .15s,transform 1s cubic-bezier(.16,1,.3,1) .1s}
+@keyframes strike{0%{opacity:0}30%{opacity:.85}45%{opacity:.25}100%{opacity:1}}
+@media (max-aspect-ratio:4/5){#photo{top:12vh;right:24px;width:30vw;transform:translate(60px,0) rotate(9deg)}.paused #photo{transform:rotate(2.5deg)}#choices{top:62%}}
+@media (prefers-reduced-motion:reduce){#pause *,#pause::before,#pause::after,#view{transition-duration:.01s!important;transition-delay:0s!important;animation:none!important}.paused #view{transform:none}}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Times Square, first-person view"></canvas>
+<div id="hud">
+  <div id="edge"></div><div id="left"></div><div id="right"></div><div id="hurt"></div>
+  <div id="dot"></div>
+  <div id="life"><div id="lifeBar"></div></div>
+  <div id="ammo"></div>
+  <canvas id="pic" width="320" height="400" aria-label="Target"></canvas>
+  <button class="pad" id="padGun" type="button">Gun</button><button class="pad" id="padFire" type="button">Fire</button><button class="pad" id="padPic" type="button">Picture</button><button class="pad" id="padPress" type="button">Tap</button>
+  <button id="stop" type="button" aria-label="Pause"></button>
+  <div id="veil"></div>
+  <div id="word" role="status"></div>
+  <div id="hint" role="status"></div>
+</div>
+<div id="party" hidden></div>
+<div id="pause" role="dialog" aria-modal="true" aria-label="Paused" inert>
+  <div id="choices">
+    <div id="glow"></div><div id="tube"></div>
+    <button id="resume" type="button" data-c="#4debdb" style="--d:.06s">Resume</button>
+    <button id="again" type="button" data-c="#ff9e47" style="--d:.12s">Restart</button>
+    <button id="leave" type="button" data-c="#ff4d85" style="--d:.18s">Leave</button>
+  </div>
+  <canvas id="photo" width="320" height="400" aria-label="Target" hidden></canvas>
+  <p id="friends" hidden>Your friends play on</p>
+</div>
+<main id="start">
+  <h1>Times Square</h1>
+  <div id="track"><div id="bar"></div></div>
+  <div class="row">
+    <button id="solo" type="button">Play solo</button>
+    <form id="coop"><input id="code" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Party code" aria-label="Party code"><button id="go">Play together</button></form>
+  </div>
+  <p id="note" role="status"></p>
+  <p id="keys">WASD walk, Shift run, mouse look. Right mouse or Q: gun. Left mouse: fire. R: reload. Tab: picture. Escape: pause. On a phone: left thumb walks, right thumb looks.</p>
+</main>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
