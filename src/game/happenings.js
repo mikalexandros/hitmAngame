@@ -20,12 +20,14 @@ import { AVE, BUILDINGS, CURB, CYCLE, KERB_STRIPS, LANES, STREETS, TKTS, crossZ,
 import { SUBWAYS, footCrossings } from '../city/ground.js';
 import { FURNITURE } from '../city/props.js';
 import { PEOPLE } from '../people.js';
+import { PHONE_CLIPS, dice, fallen, kin, walkGrid } from '../paths.js';
+import { DELIVERIES } from '../city/deliveries.js';
 
 const PI = Math.PI, TAU = PI * 2, H = PI / 2;
 const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x), lerp = (a, b, k) => a + (b - a) * k;
 const ss = (a, b, x) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); };
 const turn = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
-const frac = (x) => x - Math.floor(x);
+const frac = (x) => x - Math.floor(x), mod = (a, n) => ((a % n) + n) % n;
 
 // ═════════════════════════════════════════════ BODY LANGUAGE ═════════════════════════════════════════════
 // Clips only these scenes need. Legs come from the clips people already have; the arms and back are played over them.
@@ -57,10 +59,13 @@ function sceneClips(person) {
     const w = TAU * ph; still(ph, P); P.rot('spine', .03, 0, .02 * sin(w)); P.rot('head', .10 + .05 * cos(w * 2), .10 * sin(w), .05 * sin(w));
     arm(P, 1, [-.32, .42, .2], [-1.62, -.35], [-.1, 0, 0]); arm(P, -1, [.06, .30], [-1.28 + .17 * sin(w * 4), .78], [.1 + .12 * cos(w * 4), 0, 0]);
   });
+  /** On something .42 m high that stands at the origin; wide = knees apart round a drum. */
+  const chair = (P, wide = 0) => { squat(P, .52, .40); P.move('root', 0, 0, .40); P.rot('lThigh', 0, .08 + wide, 0); P.rot('rThigh', 0, -.08 - wide, 0); };
+  add('seat', 32, 6.4, (ph, P) => { const w = TAU * ph, b = sin(w * 2); chair(P); P.rot('spine', .10 + .012 * b, .03 * sin(w), 0); P.rot('neck', .02, .06 * sin(w), 0); P.rot('head', -.02, .13 * sin(w), .02 * b); for (const q of [1, -1]) arm(P, q, [-.52 - .01 * b, .07], [-.50, .14], [-.1, 0, 0]); });
   add('drum', 24, 1.2, (ph, P) => {
-    const w = TAU * ph, l = Math.max(0, sin(w * 2)) ** 2, r = Math.max(0, sin(w * 2 + PI)) ** 2; under('sit', .1 * sin(w), P);
-    P.rot('spine', .12, .05 * sin(w * 2), 0); P.rot('head', .08 * cos(w * 4), .14 * sin(w), 0);
-    arm(P, 1, [-.45 - .12 * l, .20], [-.95 - .5 * l, .15], [-.2 * l, 0, 0]); arm(P, -1, [-.45 - .12 * r, .20], [-.95 - .5 * r, .15], [-.2 * r, 0, 0]);
+    const w = TAU * ph, l = Math.max(0, sin(w * 2)) ** 2, r = Math.max(0, sin(w * 2 + PI)) ** 2; chair(P, .46);
+    P.rot('spine', .14, .05 * sin(w * 2), 0); P.rot('head', .08 * cos(w * 4), .14 * sin(w), 0);
+    arm(P, 1, [-.28 - .12 * l, .20], [-.95 - .5 * l, .15], [-.2 * l, 0, 0]); arm(P, -1, [-.28 - .12 * r, .20], [-.95 - .5 * r, .15], [-.2 * r, 0, 0]);
   });
   for (const [name, legs, dur] of [['', still, 3.2], ['_walk', step, walkDur]]) {
     const n = name ? 24 : 16;
@@ -80,6 +85,15 @@ function sceneClips(person) {
     P.rot('coatFL', -1.25, 0, 0); P.rot('coatL', -.55, 0, .12); P.rot('coatFR', -.35, 0, 0); P.rot('coatBR', .55, 0, 0); P.rot('coatBL', .20, 0, 0); P.rot('coatR', .15, 0, -.06);
     P.rot('spine', .04 + .012 * b, 0, 0); P.rot('neck', -.12, 0, 0); P.rot('head', -.24 + .02 * b, 0, .02 * b); arm(P, -1, [-.92 - .02 * b, .02], [-.72, .30], [-.2, 0, 0]); arm(P, 1, [-.88, .04], [-.78, .34], [-.2, 0, 0]);
   });
+  add('lace', 28, 2.4, (ph, P) => { // down on one knee, both hands at a small shoe
+    const w = TAU * ph, b = sin(w * 2); own.h_kneel.pose(.1 * sin(w), mask(P, ARMS)); P.rot('spine', .34 + .02 * b, 0, 0); P.rot('chest', .16, 0, 0); P.rot('head', .30, .08 * sin(w), 0);
+    arm(P, 1, [-1.02 + .05 * b, .06], [-.30 - .10 * b, .24], [-.15, 0, .15 * b]); arm(P, -1, [-1.02 - .05 * b, .06], [-.30 + .10 * b, .24], [-.15, 0, .15 * b]);
+  });
+  add('give', 24, 1.7, (k, P) => { const o = ss(.04, .34, k) * ss(.98, .70, k); still(0, P, RIGHT); P.rot('spine', .07 * o, .06 * o, 0); P.rot('head', .06 * o, 0, .05 * o); arm(P, -1, [-.05 - .88 * o, .08], [-.18 - .42 * o, .10 * o], [-.12 * o, 0, 0]); }, true);
+  // Arm in arm: one offers the left elbow, the other holds on to it with the right hand and takes small steps.
+  add('elbow_walk', 24, walkDur * 1.15, (ph, P) => { step(ph, P, /^l(Upper|Fore|Hand)/); P.rot('head', .04, .30, .05); arm(P, 1, [-.10, .20], [-1.42, .62], [0, 0, 0]); });
+  add('holdon_walk', 24, walkDur * 1.15, (ph, P) => { const w = TAU * ph; step(ph, P, RIGHT); P.rot('spine', .13, 0, -.03); P.rot('head', .06, -.16 + .05 * sin(w), 0); arm(P, -1, [-.34, .36], [-1.02, -.22], [-.1, 0, 0]); });
+  add('stamp', 16, .8, (k, P) => { const o = ss(.05, .35, k) * ss(.95, .55, k); still(0, P); P.rot('rThigh', -.62 * o, 0, 0); P.rot('rShin', .55 * o, 0, 0); P.rot('rFoot', -.10 * o, 0, 0); P.rot('spine', .10 * o, 0, 0); P.rot('head', .22 * o, 0, 0); }, true);
   add('pick', 24, 2.1, (ph, P) => { const w = TAU * ph, l = .5 + .5 * sin(w), r = 1 - l; squat(P, .47, .16); P.rot('spine', .42, .10 * sin(w), 0); P.rot('chest', .16, 0, 0); P.rot('head', -.05, .16 * sin(w), 0); arm(P, 1, [-.66 - .30 * l, .14 + .22 * l], [-.30 - .42 * r, .10]); arm(P, -1, [-.66 - .30 * r, .14 + .22 * r], [-.30 - .42 * l, .10]); });
   add('preach', 32, 5.4, (ph, P) => { const w = TAU * ph, a = .5 + .5 * sin(w), b = .5 + .5 * sin(w * 2 + 1); still(ph, P); P.rot('spine', -.04 + .10 * b, .14 * sin(w), 0); P.rot('head', -.06, .22 * sin(w - .4), .04 * sin(w * 3)); arm(P, 1, [-.55 - .9 * a, .30 + .25 * a], [-1.35 + .75 * a, -.15], [-.2, 0, 0]); arm(P, -1, [-.75 - .35 * b, .18], [-1.45 + .35 * b, .15], [-.1, 0, 0]); });
   add('statue', 48, 16, (ph, P) => { // three held attitudes with slow clockwork moves between
@@ -96,6 +110,8 @@ function sceneClips(person) {
   add('juggle', 24, 1.05, (ph, P) => { const w = TAU * ph; still(ph, P); P.rot('head', -.22, .04 * sin(w), 0); arm(P, 1, [-.18, .14], [-1.38 - .24 * Math.max(0, sin(w)), .10]); arm(P, -1, [-.18, .14], [-1.38 - .24 * Math.max(0, -sin(w)), .10]); });
   add('bow', 28, 2.2, (k, P) => { const o = ss(.05, .40, k) * ss(.98, .58, k); still(0, P); P.rot('spine', .75 * o, 0, 0); P.rot('chest', .20 * o, 0, 0); P.rot('head', .18 * o, 0, 0); arm(P, 1, [-.05 + .45 * o, .30 + .45 * o], [-.35, .2]); arm(P, -1, [-.45 * o, .10], [-.2 - 1.2 * o, 1.0 * o]); }, true);
   add('wring', 24, 2.4, (ph, P) => { const w = TAU * ph; still(ph, P); P.rot('head', .10, .42 * sin(w), 0); P.rot('spine', .05, .16 * sin(w - .4), 0); for (const s of [1, -1]) arm(P, s, [-.42, .04], [-1.45 + .06 * sin(w * 3), .62], [.2, 0, .1 * sin(w * 3) * s]); });
+  // Contact that is meant: here the arms are not pushed away from the own body or from each other (see body.js).
+  for (const n of ['strum', 'horn', 'horn_walk', 'cuffs', 'cuffs_walk', 'clap', 'hug', 'wring', 'seat', 'loud']) own['h_' + n].touch = true; own.h_wipe.touch = 'l'; own.h_bow.touch = 'r'; own.h_elbow_walk.touch = 'l'; own.h_holdon_walk.touch = 'r';
 }
 for (const id of ['man', 'woman']) if (PEOPLE[id]) sceneClips(PEOPLE[id]);
 /** Same as above for people added later with clips of their own. Safe to call again; must come before new Crowd(). */
@@ -292,26 +308,36 @@ void main(){ float l=length(vQ); if(l>1.) discard; float n=pNoise(vQ*1.6+vS*7.)*
 // A one-metre grid over the whole square: where a body fits, where a scene has room, and how to walk from one to the other.
 const GX = -66, GZ = -238, GW = 146, GH = 490, inGrid = (i, j) => i >= 0 && j >= 0 && i < GW && j < GH;
 
+let MAP = null; // where a body fits: the map everybody shares (paths.js)
+const _g = { x: 0, z: 0, nx: 0, nz: 0 };
 class Way {
-  constructor(line, off = 0) { // line: [[x,z],...]; corners are rounded a little
-    const P = [line[0]]; for (let i = 1; i < line.length - 1; i++) {
-      const a = line[i - 1], m = line[i], b = line[i + 1], l = Math.hypot(m[0] - a[0], m[1] - a[1]) || 1, n = Math.hypot(b[0] - m[0], b[1] - m[1]) || 1, c = Math.min(.9, l * .45, n * .45), p = [m[0] + (a[0] - m[0]) / l * c, m[1] + (a[1] - m[1]) / l * c], q = [m[0] + (b[0] - m[0]) / n * c, m[1] + (b[1] - m[1]) / n * c];
-      for (let k = 0; k <= 4; k++) { const t = k / 4, u = (1 - t) * (1 - t), v = 2 * t * (1 - t), w = t * t; P.push([p[0] * u + m[0] * v + q[0] * w, p[1] * u + m[1] * v + q[1] * w]); }
-    } P.push(line[line.length - 1]);
-    this.P = P; this.c = [0]; for (let i = 1; i < P.length; i++) this.c.push(this.c[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); this.len = this.c[P.length - 1]; this.off = off;
+  /** line: [[x, z], ...]. Its corners become as round as the place allows; off: beside the line, but only where there is room. */
+  constructor(line, off = 0, done = false) {
+    let P = line; if (!done && MAP && line.length > 2) P = MAP.round(line, 1.2).pts; else P = line.filter((p, i) => !i || Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) > .02); if (P.length < 2) P = [P[0], [P[0][0] + .02, P[0][1]]];
+    this.P = P; this.c = [0]; for (let i = 1; i < P.length; i++) this.c.push(this.c[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); this.len = this.c[P.length - 1]; this.off = off; this.fit = off ? this.side(off) : null; this.a = this.b = 0; this.near = false; // near: in step beside another from the first metre on, and close behind where two do not fit
   }
-  at(s, o) {
-    s = clamp(s, 0, this.len); const c = this.c, P = this.P; let i = 0; while (i < P.length - 2 && c[i + 1] < s) i++; const l = c[i + 1] - c[i] || 1e-6, k = (s - c[i]) / l, a = P[i], b = P[i + 1]; o.x = a[0] + (b[0] - a[0]) * k; o.z = a[1] + (b[1] - a[1]) * k;
-    if (this.off) { const f = this.off * Math.min(1, s / 2, (this.len - s) / 2); o.x -= (b[1] - a[1]) / l * f; o.z += (b[0] - a[0]) / l * f; } return o;
+  /** The bare line. Fills _g, with the direction to the side. */
+  raw(s) {
+    const c = this.c, P = this.P; let lo = 0, hi = P.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c[m] <= s) lo = m; else hi = m; } const l = c[hi] - c[lo] || 1e-6, k = (s - c[lo]) / l, a = P[lo], b = P[hi];
+    _g.x = a[0] + (b[0] - a[0]) * k; _g.z = a[1] + (b[1] - a[1]) * k; _g.nx = -(b[1] - a[1]) / l; _g.nz = (b[0] - a[0]) / l; return _g;
   }
+  /** How much (0..1) of d metres to the side there is room for, every half metre. both: on either side. */
+  side(d, both = false) {
+    const n = Math.max(1, Math.ceil(this.len / .5)), F = new Float32Array(n + 1), S = both ? [1, -1] : [1];
+    for (let i = 0; i <= n; i++) { const g = this.raw(this.len * i / n); for (const f of [1, .65, .35]) if (!MAP || S.every((q) => MAP.free(g.x + g.nx * d * q * f, g.z + g.nz * d * q * f, .32) && MAP.free(g.x + g.nx * d * q * f * .5, g.z + g.nz * d * q * f * .5, .28))) { F[i] = f; break; } }
+    for (let i = 1; i <= n; i++) F[i] = Math.min(F[i], F[i - 1] + .25); for (let i = n - 1; i >= 0; i--) F[i] = Math.min(F[i], F[i + 1] + .25); return F;
+  }
+  room(F, s) { const u = clamp(s / this.len) * (F.length - 1), i = Math.min(F.length - 2, Math.floor(u)); return lerp(F[i], F[i + 1], u - i); }
+  at(s, o) { s = clamp(s, 0, this.len); const k = this.off ? this.room(this.fit, s) * Math.min(1, this.near ? 1 : s / 2, (this.len - s) / 2) : 0, g = this.raw(this.near ? Math.max(0, s - (1 - k) * .55) : s); o.x = g.x; o.z = g.z; if (this.off) { const f = this.off * k; o.x += g.nx * f; o.z += g.nz * f; } return o; }
 }
 const _p = { x: 0, z: 0 }, _q = { x: 0, z: 0 };
+const lengthOf = (L) => { let d = 0; for (let i = 1; i < L.length; i++) d += Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]); return d; };
 
 class Ground {
   constructor(ctx, walkers) {
     const n = GW * GH, solid = this.solid = new Uint8Array(n), cost = this.cost = new Uint8Array(n), busy = new Uint8Array(n), c = ctx.collide;
     this.g = new Float32Array(n); this.from = new Int32Array(n); this.mark = new Int32Array(n); this.gen = 0; this.lanes = LANES.map(([, line, half]) => [line, half]);
-    const still = []; const a = { hide: false }, b = { hide: false }; for (const w of walkers) { a.y = b.y = 0; w.at(1000, a); w.at(1043, b); if (!a.hide && Math.hypot(a.x - b.x, a.z - b.z) < .02) still.push([a.x, a.z]); } this.still = still;
+    const still = []; const a = { hide: false }, b = { hide: false }; for (const w of walkers) { if (w.home) { still.push([w.home[0], w.home[1]]); continue; } if (w.loop) continue; a.y = b.y = 0; a.hide = b.hide = false; w.at(1000, a); w.at(1043, b); if (!a.hide && Math.hypot(a.x - b.x, a.z - b.z) < .02) still.push([a.x, a.z]); } this.still = still;
     for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
       const x = GX + i + .5, z = GZ + j + .5, k = j * GW + i, st = STREETS.find((s) => Math.abs(z - s.z) < s.half); let no = x > AVE.x0 - .1 && x < AVE.x1 + .1;
       if (!no && !st && (x < westLine(z) + .4 || x > eastLine(z) - .4)) no = true;
@@ -338,7 +364,7 @@ class Ground {
   clear(a, b) { const l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(l / .35); for (let i = 1; i < n; i++) if (!this.free(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)) return false; return true; }
   /** Walkable line from a to b, or null. */
   path(a, b) {
-    if (this.clear(a, b) && Math.hypot(a[0] - b[0], a[1] - b[1]) < 9) return [a, b];
+    if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 14 && MAP.line(a[0], a[1], b[0], b[1], .36, false)) return [a, b];
     const s = this.snap(a[0], a[1]), e = this.snap(b[0], b[1]); if (s < 0 || e < 0) return null; const { g, from, mark, solid, cost } = this, gen = ++this.gen, ex = e % GW, ey = (e / GW) | 0, hk = [], hf = [];
     const h = (k) => { const u = Math.abs(k % GW - ex), v = Math.abs(((k / GW) | 0) - ey); return Math.max(u, v) + .414 * Math.min(u, v); };
     const push = (k, f) => { let i = hk.length; hk.push(k); hf.push(f); while (i) { const p = (i - 1) >> 1; if (hf[p] <= f) break; hk[i] = hk[p]; hf[i] = hf[p]; i = p; } hk[i] = k; hf[i] = f; };
@@ -350,7 +376,13 @@ class Ground {
     }
     if (!hit) return null;
     const cells = []; for (let k = e; k >= 0; k = from[k]) cells.push([GX + k % GW + .5, GZ + ((k / GW) | 0) + .5]); cells.reverse(); const pts = [a, ...cells.slice(1, -1), b], out = [a];
-    for (let i = 0; i < pts.length - 1;) { let j = Math.min(pts.length - 1, i + 40); while (j > i + 1 && !this.clear(pts[i], pts[j])) j--; out.push(pts[j]); i = j; } return out;
+    // Pulled tight, wherever a whole body gets through. Where not even the next step is free (a thin pole between two cells) the finer map finds the way round it.
+    const fits = (p, q, r) => MAP.line(p[0], p[1], q[0], q[1], r, false);
+    for (let i = 0; i < pts.length - 1;) {
+      let j = i, miss = 0; for (let q = i + 1; q < pts.length && miss < 5; q++) if (fits(pts[i], pts[q], q === i + 1 ? .32 : .42)) { j = q; miss = 0; } else miss++;
+      if (j === i) { j = Math.min(pts.length - 1, i + 3); const d = MAP.path(pts[i][0], pts[i][1], pts[j][0], pts[j][1], { avenue: false, max: 1500 }); if (d) { out.push(...d.slice(1)); i = j; continue; } j = i + 1; }
+      out.push(pts[j]); i = j;
+    } return out;
   }
 }
 
@@ -381,85 +413,172 @@ function findExits(way) {
 }
 
 // ═════════════════════════════════════════════ PEOPLE IN A SCENE ═════════════════════════════════════════════
-const ALT = { run: 'walk', sit: 'stand', film: 'look', phone: 'stand', point: 'look', argue: 'look', dance: 'look', cower: 'stand', grab: 'look', aim: 'stand', fire: 'stand', hurt: 'stand', fall: 'stand', dead: 'stand', handsUp: 'stand' };
-const known = (K, c) => (K.clips[c] ? c : K.clips[ALT[c]] ? ALT[c] : /walk/.test(c) ? 'walk' : 'stand');
+// What stands in for a clip nobody has drawn (yet).
+const ALT = {
+  run: 'walk', sit: 'stand', film: 'look', phone: 'stand', point: 'look', argue: 'look', dance: 'look', cower: 'stand', grab: 'look', aim: 'stand', fire: 'stand', hurt: 'stand', fall: 'stand', dead: 'stand', handsUp: 'stand',
+  jog: 'run', run2: 'run', run3: 'run', runPanic: 'run', runLookBack: 'run', skid: 'hurt', trip: 'hurt', fall2: 'fall', fall3: 'fall', dead2: 'dead', dead3: 'dead', hurt2: 'hurt', hurt3: 'hurt', bumpL: 'hurt', bumpR: 'hurt', startle: 'hurt', startle2: 'startle', jumpBack: 'startle', cower2: 'cower',
+  stand2: 'stand', stand3: 'stand', stand4: 'stand', look2: 'look', look3: 'look', talkA: 'argue', talkB: 'argue', talkC: 'argue', talkD: 'argue', rage: 'argue', angryArms: 'argue', handStop: 'argue', shrug: 'h_wring', listen: 'stand', laugh: 'h_clap', applaud: 'h_clap', waveHi: 'h_wave', hail: 'h_wave', hail2: 'hail', pointSign: 'point',
+  phoneCall: 'phone', photo: 'film', selfie: 'film', foldArms: 'stand', tapFoot: 'waitWatch', rub: 'waitHands', lookUp: 'look', wallLean: 'stand', window: 'look', tieShoe: 'h_pick', checkBag: 'look', yawn: 'stand', stretch: 'stand', scratch: 'stand', sneeze: 'stand',
+};
+const known = (K, c) => { for (let q = c, i = 0; q && i < 5; i++, q = ALT[q]) if (K.clips[q]) return q; return /walk|hurry/i.test(c) ? 'walk' : 'stand'; };
 const strideOf = (K, c) => K.clips[c].stride || (c === 'run' ? K.runStride || 2.55 : K.stride);
 /** The walk that suits this speed and this person, from the moods people.js gives them. */
-const GAITS = ['walk', 'walkEasy', 'walkBrisk', 'walkHeavy', 'walkProud', 'walkLight'];
+const GAITS = ['walk', 'walkEasy', 'walkBrisk', 'walkHeavy', 'walkProud', 'walkLight', 'walkPockets', 'walkTired', 'hurryLate'];
 const gaitFor = (K, v, taste) => { let best = 'walk', score = -1; GAITS.forEach((m, i) => { const c = K.clips[m]; if (!c || !c.stride) return; const q = (c.stride / c.dur - v) / .15, n = (.02 + Math.exp(-q * q)) * (.4 + frac(taste * 7.31 + i * .382)); if (n > score) { score = n; best = m; } }); return best; };
-const blank = () => ({ x: 0, y: 0, z: 0, yaw: 0, clip: 'stand', phase: 0, clip2: null, phase2: 0, mix: 0, hide: false, s: 1 });
+const blank = () => ({ x: 0, y: 0, z: 0, yaw: 0, clip: 'stand', phase: 0, clip2: null, phase2: 0, mix: 0, hide: false, s: 1, lean: 0, pin: false, gaze: null, gazeK: 0 });
+
+/** Exactly there, whatever else is near: seated, down, holding on to somebody, up on something. */
+const PINNED = new Set(['sit', 'grab', 'dead', 'dead2', 'dead3', 'wallLean', 'h_seat', 'h_hug', 'h_drum', 'h_statue', 'h_spin', 'h_cuffs', 'h_cuffs_walk', 'h_shove', 'h_elbow_walk', 'h_holdon_walk']);
+/** What a stay turns into once it is clear how long it lasts, with whom, and whether the hands are free. main: loops; side: something short in between, loops or not. */
+function takes(g, a, row) {
+  const free = a.free(g.u0, g.u1);
+  switch (g.name) {
+    case 'stand': return !free ? { main: ['stand', 'waitShift'], side: ['look', 'look2'] } : g.with ? { main: ['listen', 'stand', 'stand2', 'stand3'], side: row ? ['foldArms', 'waitShift', 'shrug'] : ['foldArms', 'waitShift', 'laugh', 'shrug'] } : { main: ['stand', 'stand2', 'stand3', 'stand4', 'waitShift'], side: ['look2', 'foldArms', 'tapFoot', 'scratch', 'checkBag', 'yawn', 'stretch', 'waitWatch', 'rub', 'lookUp', 'sneeze'] };
+    case 'look': return free ? { main: ['look', 'look2', 'look3'], side: ['foldArms', 'stand3', 'scratch'] } : { main: ['look', 'look2', 'look3'], side: ['stand'] };
+    case 'argue': return !free ? { main: ['argue', 'talkB', 'talkA'], side: ['stand'] } : row ? { main: ['argue', 'rage', 'talkB', 'talkD'], side: ['angryArms', 'handStop', 'foldArms'] } : { main: ['talkA', 'talkB', 'talkC', 'talkD', 'argue'], side: ['laugh', 'listen', 'shrug'] };
+    case 'phone': return { main: [free && a.die(5) < .45 ? 'phoneCall' : 'phone'], whole: true };
+    case 'film': return { main: ['film', 'photo'], side: ['film'] };
+    case 'cower': return { main: ['cower', 'cower2'], whole: true };
+    case 'h_clap': return { main: ['h_clap'], side: ['applaud', 'laugh'] };
+    case 'h_wring': return { main: ['h_wring'], side: ['shrug', 'scratch'] };
+    case 'h_wave': { const c = a.K.clips.waveHi, n = g.u1 - g.u0; return c && c.once && n > c.dur * .9 && n < c.dur + 1.1 && a.die(6) < .55 ? { main: ['waveHi'], whole: true } : null; }
+  } return null;
+}
+const nearer = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** One person's part: a list of stays and walks on the scene's own clock. */
 class Actor {
-  constructor(scene, person, s) { this.scene = scene; this.person = person; this.K = PEOPLE[person]; this.s = s; this.segs = []; this.i = 0; this.o = blank(); this.beat = scene.rnd(); this.v = scene.R(1.18, 1.46); this.cur = { u: 0, x: 0, z: 0, yaw: 0 }; this.doors = []; this.x = undefined; this.z = undefined; this.fresh = true; }
-  dur(c) { return this.K.clips[known(this.K, c)].dur; }
-  _move(way, o = {}) {
-    const run = !!o.run, v = o.v || (run ? 3.7 + this.beat * .7 : this.v), clip = known(this.K, o.clip || (run ? 'run' : gaitFor(this.K, v, this.beat))), e = run ? .5 : .38, ei = o.fi ? 0 : e, eo = o.fo ? 0 : e, s0 = o.s0 || 0, L = Math.max(.05, (o.s1 ?? way.len) - s0), T = L / v + (ei + eo) / 2;
-    return { move: true, way, s0, L, v, T, ei, eo, clip, stride: strideOf(this.K, clip) * this.s, glide: o.glide || 0, weave: o.weave || 0, fade: o.fade || .32, dy0: o.dy0 || 0, dy1: o.dy1 || 0, back: o.rev ? -1 : 1, u0: 0, u1: T, yaw0: this.cur.yaw };
+  constructor(scene, person, s) {
+    this.scene = scene; this.person = person; this.K = PEOPLE[person]; this.s = s; this.segs = []; this.i = 0; this.o = blank(); this.beat = scene.rnd(); this.v = scene.R(1.12, 1.52); this.cur = { u: 0, x: 0, z: 0, yaw: 0 }; this.doors = []; this.x = undefined; this.z = undefined; this.fresh = true;
+    this.no = scene.cast.length + 1; this.held = []; this.busy = false; this.dist = 0; this.tilt = 0; this.eye = { x: 0, y: 0, z: 0 }; this.last = { x: 0, y: 0, z: 0, yaw: 0, t: -1e9 }; this.scared = false; this.gone = false; this.calm = false;
+    const C = this.K.clips; this.down = fallen(C, this.die(1)); this.trot = kin(C, 'run', this.die(2)); this.flat = kin(C, 'runPanic', this.die(3));
   }
+  /** 0..1, the same on every machine, without touching the scene's own row of chances. */
+  die(k) { return dice(this.scene.seed % 9973, this.no, k); }
+  dur(c) { return this.K.clips[known(this.K, c)].dur; }
+  /** Are both hands free all that time? */
+  free(u0, u1) { if (this.busy) return false; for (const h of this.held) if (h.u0 < u1 && h.u1 > u0) return false; return true; }
+  _move(way, o = {}) {
+    const run = !!o.run, v = (o.v || (run ? 3.7 + this.beat * .7 : this.v)) * (o.v && !run && !o.even && !o.off ? .96 + .08 * this.die(this.segs.length + 20) : 1), clip = known(this.K, o.clip || (run ? (this.scared ? this.flat : v < 3.25 && this.K.clips.jog && this.die(4) < .7 ? 'jog' : this.trot) : gaitFor(this.K, v, this.beat))), e = run ? .5 : .38, ei = o.fi ? 0 : e, eo = o.fo ? 0 : e, s0 = o.s0 || 0, L = Math.max(.05, (o.s1 ?? way.len) - s0), T = L / v + (ei + eo) / 2, C = this.K.clips;
+    const g = { move: true, name: clip, way, s0, L, v, T, ei, eo, clip, stride: strideOf(this.K, clip) * this.s, glide: o.glide || 0, weave: o.weave || 0, wide: o.weave ? way.side(o.weave, true) : null, fade: o.fade || .32, dy0: o.dy0 || 0, dy1: o.dy1 || 0, pin: !!o.pin, back: o.rev ? -1 : 1, u0: 0, u1: T, yaw0: this.cur.yaw, lap: null, sp: null, over: null, odds: 0, sides: null };
+    if (!o.clip && !run && C[clip + 'L'] && C[clip + 'R']) g.sides = C[clip + 'Up'] ? [clip + 'L', clip + 'R', clip + 'Up'] : [clip + 'L', clip + 'R']; // glances on the way
+    if (run && this.scared && C.runLookBack && clip !== 'jog') { g.over = 'runLookBack'; g.odds = .4; } if (v > 2.4) { this._pace(g); g.u1 = g.T; } return g;
+  }
+  /** Who runs needs a few steps to get going and is slower in a bend: seconds gone (lap) and speed (sp) at every half metre. */
+  _pace(g) {
+    const n = Math.max(2, Math.ceil(g.L / .5)), d = g.L / n, V = new Float32Array(n + 1), T = new Float32Array(n + 1), W = g.way, head = (s) => { W.at(s - .5, _p); W.at(s + .5, _q); return Math.atan2(_q.x - _p.x, _q.z - _p.z); };
+    for (let i = 0; i <= n; i++) { const s = g.s0 + d * i; V[i] = g.v * (1 - .42 * ss(.2, 1.2, Math.abs(nearer(head(s + .5) - head(s - .5))))); } if (g.ei) V[0] = Math.min(V[0], .9); if (g.eo) V[n] = Math.min(V[n], .9);
+    for (let i = 0; i < n; i++) V[i + 1] = Math.min(V[i + 1], Math.sqrt(V[i] * V[i] + 8.4 * d)); for (let i = n; i > 0; i--) V[i - 1] = Math.min(V[i - 1], Math.sqrt(V[i] * V[i] + 10 * d));
+    for (let i = 0; i < n; i++) T[i + 1] = T[i] + 2 * d / (V[i] + V[i + 1]); g.lap = T; g.sp = V; g.step = d; g.T = T[n];
+  }
+  /** Seconds until m metres of a move are done. */
+  _when(g, m) { if (!g.lap) return m / g.v + g.ei / 2; const n = g.lap.length - 1, q = clamp(m / g.step, 0, n), i = Math.min(n - 1, Math.floor(q)); return lerp(g.lap[i], g.lap[i + 1], q - i); }
   _add(g, u0) {
-    const n = g.u1 - g.u0, last = this.segs[this.segs.length - 1]; g.u0 = u0; g.u1 = u0 + n; this.segs.push(g); const e = this.cur; e.u = g.u1; if (!g.move) { e.yaw = g.yaw; return this; }
+    const n = g.u1 - g.u0, last = this.segs[this.segs.length - 1]; g.u0 = u0; g.u1 = u0 + n; this.segs.push(g); const e = this.cur; e.u = g.u1; if (!g.move) { e.yaw = g.yaw; if (g.go) { e.x += g.go[0]; e.z += g.go[1]; } return this; }
     g.ph0 = last && last.move ? last.ph0 + last.back * last.L / last.stride : this.beat; const E = g.s0 + g.L; g.way.at(E, _p); g.way.at(E - .4, _q); e.x = _p.x; e.z = _p.z; e.yaw = Math.atan2(_p.x - _q.x, _p.z - _q.z) + (g.back < 0 ? PI : 0); return this;
   }
+  /** A place with room for a body, near the one that was meant. */
+  fit(pt) { if (this.scene.raised || MAP.free(pt[0], pt[1], .3)) return pt; return MAP.snap(pt[0], pt[1], .36, 1.6) || pt; }
   /** Straight through from A to B, at pt at time U. halt { u, dur, clip, face }: everyone given the same halt stops at the same moment, wherever they are. */
   pass(U, pt, A, B, o = {}, halt = null) {
-    const way = new Way([...A.inner, ...this.scene.path(A.node, pt), ...this.scene.path(pt, B.node).slice(1), ...B.inner.slice().reverse()], o.off || 0); let m = 0, d = 1e9; for (let q = 0; q < way.len; q += .5) { way.at(q, _p); const e = Math.hypot(_p.x - pt[0], _p.z - pt[1]) - (o.off ? Math.abs(o.off) : 0); if (Math.abs(e) < d) { d = Math.abs(e); m = q; } } this.from = A; way.at(0, _p); way.at(.5, _q); const yaw0 = Math.atan2(_q.x - _p.x, _q.z - _p.z), v = o.v || (o.run ? 4 : this.v);
-    const go = (q) => { const g = this._move(way, { ...o, v, ...q }); return g; }, cut = halt ? m - v * (U - halt.u) : 0;
+    pt = this.fit(pt); const way = new Way([...A.inner, ...this.scene.path(A.node, pt), ...this.scene.path(pt, B.node).slice(1), ...B.inner.slice().reverse()], o.off || 0); way.a = lengthOf([...A.inner, A.node]); way.b = lengthOf([...B.inner, B.node]); let m = 0, d = 1e9; for (let q = 0; q < way.len; q += .5) { way.at(q, _p); const e = Math.hypot(_p.x - pt[0], _p.z - pt[1]) - (o.off ? Math.abs(o.off) : 0); if (Math.abs(e) < d) { d = Math.abs(e); m = q; } } this.from = A; way.at(0, _p); way.at(.5, _q); const yaw0 = Math.atan2(_q.x - _p.x, _q.z - _p.z), v = o.v || (o.run ? 4 : this.v);
+    const go = (q) => this._move(way, { even: true, ...o, v, ...q }), cut = halt ? m - v * (U - halt.u) : 0;
     if (halt && cut > 4 && cut < way.len - 4) { const g = go({ s1: cut, fi: true }); g.yaw0 = yaw0; this._add(g, U - m / v); this.until(halt.u + halt.dur, halt.clip, { face: halt.face }); const h = go({ s0: cut, fo: true }); h.yaw0 = this.cur.yaw; this._add(h, this.cur.u); }
-    else { const g = go({ fi: true, fo: true }); g.yaw0 = yaw0; this._add(g, U - m / v); }
+    else { const g = go({ fi: true, fo: true }); g.yaw0 = yaw0; this._add(g, U - this._when(g, m)); }
     if (A.door) this.doors.push([A.door, this.segs[0].u0 + A.toLeaf / v]); if (B.door) this.doors.push([B.door, this.cur.u - B.toLeaf / v]); return this;
   }
   /** Come out of a door or up from the subway and arrive at pt at time U. */
   enter(U, pt, o = {}) {
-    const E = this.from = o.exit || this.scene.exit(o), line = this.scene.path(E.node, pt), way = new Way([...E.inner, ...line], o.off || 0), g = this._move(way, { fi: true, ...o }), u0 = U - g.T; way.at(0, _p); way.at(.5, _q); g.yaw0 = Math.atan2(_q.x - _p.x, _q.z - _p.z);
+    pt = this.fit(pt); const E = this.from = o.exit || this.scene.exit(o), line = this.scene.path(E.node, pt), way = new Way([...E.inner, ...line], o.off || 0); way.a = lengthOf([...E.inner, E.node]); const g = this._move(way, { fi: true, ...o }), u0 = U - g.T; way.at(0, _p); way.at(.5, _q); g.yaw0 = Math.atan2(_q.x - _p.x, _q.z - _p.z);
     if (E.door) this.doors.push([E.door, u0 + E.toLeaf / g.v]); return this._add(g, u0);
   }
   /** Begin on the spot, for people who step out of something. */
   begin(u, pt, yaw = 0) { this.cur = { u, x: pt[0], z: pt[1], yaw }; return this; }
   yawTo(f) { const c = this.cur; if (f == null) return c.yaw; if (typeof f === 'number') return f; const x = f.cur ? f.cur.x : f[0], z = f.cur ? f.cur.z : f[1]; return Math.hypot(x - c.x, z - c.z) < .05 ? c.yaw : Math.atan2(x - c.x, z - c.z); }
-  /** Stay and do something. face: a point, a person, an angle; follow: keep turning after a person. */
+  /** Stay and do something. face: a point, a person, an angle; follow: keep turning after a person. go [x, z]: drift that far meanwhile, still facing the same way; keep: play this very clip. */
   do(clip, dur, o = {}) {
-    const c = known(this.K, clip), C = this.K.clips[c], n = dur == null ? C.dur : dur, yaw0 = this.cur.yaw, yaw = this.yawTo(o.face ?? o.follow), d = Math.abs(Math.atan2(Math.sin(yaw - yaw0), Math.cos(yaw - yaw0)));
-    return this._add({ clip: c, len: C.dur, once: !!C.once, rate: o.rate || .93 + this.beat * .14, x: this.cur.x, z: this.cur.z, yaw0, yaw, turn: .32 + d * .26, follow: o.follow || null, fade: o.fade || .34, dy: o.dy || 0, u0: 0, u1: Math.max(.02, n) }, this.cur.u);
+    let name = clip; if (clip === 'fall') clip = this.down[0]; else if (clip === 'dead') clip = this.down[1]; else if (clip === 'hurt' && !o.keep) clip = kin(this.K.clips, 'hurt', this.die(this.segs.length + 40));
+    const c = known(this.K, clip), C = this.K.clips[c], n = dur == null ? C.dur : dur, yaw0 = this.cur.yaw, f = o.face ?? o.follow, yaw = this.yawTo(f), d = Math.abs(nearer(yaw - yaw0)); if (o.keep) name = null;
+    return this._add({ name, clip: c, len: C.dur, once: !!C.once, rate: o.rate || .93 + this.beat * .14, x: this.cur.x, z: this.cur.z, yaw0, yaw, turn: .32 + d * .26, follow: o.follow || null, with: f && f.segs && f !== this ? f : null, go: o.go || null, pin: !!o.pin, fade: o.fade || .34, dy: o.dy || 0, u0: 0, u1: Math.max(.02, n) }, this.cur.u);
   }
   until(U, clip = 'stand', o) { return U > this.cur.u + .02 ? this.do(clip, U - this.cur.u, o) : this; }
-  /** Walk on. at: leave in time to arrive then. line: straight, without looking for a way round. */
+  /** Walk on. at: leave in time to arrive then. line: straight, without looking for a way round (unless something stands there). */
   to(pt, o = {}) {
-    const c = this.cur, a = [c.x, c.z]; if (Math.hypot(pt[0] - a[0], pt[1] - a[1]) < .06) return this; const g = this._move(new Way(o.line ? [a, pt] : this.scene.path(a, pt), o.off || 0), o);
-    if (o.at != null) this.until(o.at - g.T, o.idle || 'stand'); g.yaw0 = this.cur.yaw; return this._add(g, this.cur.u);
+    const c = this.cur, a = [c.x, c.z]; if (Math.hypot(pt[0] - a[0], pt[1] - a[1]) < .06) return this; let line = null;
+    if (!o.line) line = this.scene.path(a, pt = this.fit(pt)); else if (o.dy0 || o.dy1 || this.scene.raised || MAP.line(a[0], a[1], pt[0], pt[1], .26)) line = [a, pt];
+    else if (o.rev) { const k = Math.max(0, MAP.c.sweep(a[0], a[1], pt[0], pt[1], .28) - .05); pt = [lerp(a[0], pt[0], k), lerp(a[1], pt[1], k)]; line = [a, pt]; } // backwards only as far as there is room
+    else line = this.scene.H.ground.path(a, pt = this.fit(pt)) || [a, pt];
+    if (Math.hypot(pt[0] - a[0], pt[1] - a[1]) < .06) return this; const g = this._move(new Way(line, o.off || 0), o); if (o.at != null) this.until(o.at - g.T, o.idle || 'stand'); g.yaw0 = this.cur.yaw; return this._add(g, this.cur.u);
   }
-  along(pts, o = {}) { const c = this.cur, line = [[c.x, c.z]]; for (const p of pts) line.push(...this.scene.path(line[line.length - 1], p).slice(1)); return this._add(this._move(new Way(line, o.off || 0), o), c.u); }
+  along(pts, o = {}) { const c = this.cur, line = [[c.x, c.z]]; for (const p of pts) line.push(...this.scene.path(line[line.length - 1], this.fit(p)).slice(1)); return this._add(this._move(new Way(line, o.off || 0), o), c.u); }
   /** Go back into the city. */
-  leave(o = {}) { const E = o.exit || (o.back ? this.from : this.scene.exit(o)), c = this.cur, way = new Way([...this.scene.path([c.x, c.z], E.node), ...E.inner.slice().reverse()], o.off || 0), g = this._move(way, { fo: true, ...o }); this._add(g, c.u); if (E.door) this.doors.push([E.door, this.cur.u - E.toLeaf / g.v]); return this; }
+  leave(o = {}) {
+    const E = o.exit || (o.back ? this.from : this.scene.exit(o)), c = this.cur, way = new Way([...this.scene.path([c.x, c.z], E.node), ...E.inner.slice().reverse()], o.off || 0); way.b = lengthOf([...E.inner, E.node]); const g = this._move(way, { fo: true, ...o }); g.to = E; g.off = o.off || 0; this._add(g, c.u); if (E.door) this.doors.push([E.door, this.cur.u - E.toLeaf / g.v]); return this;
+  }
+  /** Out of the scene at a's side: his line, his step. Comes after a.leave(). */
+  beside(a, off, o = {}) { const h = a.segs[a.segs.length - 1], way = new Way(h.way.P, off, true); way.near = true; way.b = h.way.b; this.until(h.u0, 'stand', { face: a }); const g = this._move(way, { fo: true, v: h.v, even: true, ...o }); g.to = h.to; g.off = off; return this._add(g, this.cur.u); }
   get end() { return this.segs.length ? this.segs[this.segs.length - 1].u1 : 0; }
   get start() { return this.segs.length ? this.segs[0].u0 : 0; }
 
-  _s(g, u) { const w = clamp(u - g.u0, 0, g.T), v = g.v; if (g.ei && w < g.ei) return v * w * w / (2 * g.ei); if (g.eo && w > g.T - g.eo) { const r = g.T - w; return g.L - v * r * r / (2 * g.eo); } return v * (w - g.ei / 2); }
+  /** Long stays become what a real person does with them: another stance, a scratch, folded arms, a laugh. Never the same twice in a row. */
+  recast(row) {
+    const out = [], C = this.K.clips; let last = '', n = 100; const pick = (L) => { let k = 0; for (const c of L) if (C[c] && c !== last) k++; if (!k) return null; k = Math.min(k - 1, Math.floor(this.die(n++) * k)); for (const c of L) if (C[c] && c !== last && k-- === 0) return c; return null; };
+    for (const g of this.segs) {
+      const P = g.move || g.go || !g.name || g.u1 - g.u0 < 1 ? null : takes(g, this, row); if (!P) { out.push(g); last = g.clip; continue; }
+      const U = g.u1, base = g.clip, rate = g.rate; let u = g.u0, first = true;
+      for (let k = 0; k < 60 && U - u > .02; k++) {
+        const left = U - u; let c = null, len = left;
+        if (!P.whole && !first && left > 3 && this.die(n++) < .42) { c = pick(P.side); if (c && C[c].once) { len = C[c].dur; if (len > left - .7) c = null; } }
+        if (!c) { c = pick(P.main) || base; len = left; } if (!C[c].once && !P.whole && left > 5.4) { len = 2.8 + this.die(n++) * 2.8; if (left - len < 1.3) len = left; }
+        const q = first ? g : { ...g, yaw0: g.yaw, turn: 1e-6, fade: .4, go: null }; q.clip = c; q.len = C[c].dur; q.once = !!C[c].once; q.rate = rate; q.u0 = u; q.u1 = len >= left - 1e-6 ? U : u + len; out.push(q); u = q.u1; last = c; first = false;
+      }
+    } this.segs = out; this.i = 0;
+  }
+
+  /** Metres done at time u. */
+  _s(g, u) {
+    const w = clamp(u - g.u0, 0, g.T), v = g.v; if (g.lap) { const T = g.lap; let lo = 0, hi = T.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T[m] <= w) lo = m; else hi = m; } const d = T[hi] - T[lo] || 1e-6, q = w - T[lo]; return g.step * lo + g.sp[lo] * q + (g.sp[hi] - g.sp[lo]) / d * q * q / 2; }
+    if (g.ei && w < g.ei) return v * w * w / (2 * g.ei); if (g.eo && w > g.T - g.eo) { const r = g.T - w; return g.L - v * r * r / (2 * g.eo); } return v * (w - g.ei / 2);
+  }
   _phase(g, u) { if (g.move) return g.glide ? u / g.glide : g.ph0 + g.back * (this._s(g, Math.min(u, g.u1)) / g.stride + Math.max(0, u - g.u1) * .3); return g.once ? clamp((u - g.u0) / g.len) : u / g.len * g.rate + this.beat; }
   /** Place and heading only. */
   spot(u, o) {
-    const S = this.segs, n = S.length; if (!n) return false; let i = this.i; if (i >= n || u < S[i].u0) i = 0; while (i < n - 1 && u >= S[i].u1) i++; this.i = i; const g = S[i], w = u - g.u0;
+    const S = this.segs, n = S.length; if (!n) return false; let i = this.i; if (i >= n || u < S[i].u0) i = 0; while (i < n - 1 && u >= S[i].u1) i++; this.i = i; const g = S[i], w = u - g.u0; this.tilt = 0;
     if (g.move) {
-      const s = this._s(g, Math.min(u, g.u1)); g.way.at(g.s0 + s - .45, _p); g.way.at(g.s0 + s + .45, _q); let yaw = Math.atan2(_q.x - _p.x, _q.z - _p.z) + (g.back < 0 ? PI : 0); g.way.at(g.s0 + s, o);
-      if (g.weave) { const k = g.weave * Math.sin(s * .85 + this.beat * 6) * Math.min(1, s / 3, (g.L - s) / 3); o.x += Math.cos(yaw) * k; o.z -= Math.sin(yaw) * k; yaw += Math.cos(s * .85 + this.beat * 6) * g.weave * .6; }
-      o.yaw = turn(g.yaw0, yaw, ss(0, .45, w)); o.y = footY(o.x, o.z) + lerp(g.dy0, g.dy1, clamp(w / g.T));
+      const s = this._s(g, Math.min(u, g.u1)), W = g.way, S0 = g.s0 + s; this.dist = S0; W.at(S0 - .45, _p); W.at(S0 + .45, _q); W.at(S0, o); let yaw = Math.atan2(_q.x - _p.x, _q.z - _p.z);
+      const l0 = Math.hypot(o.x - _p.x, o.z - _p.z), l1 = Math.hypot(_q.x - o.x, _q.z - o.z); if (l0 > .3 && l1 > .3) this.tilt = -nearer(Math.atan2(_q.x - o.x, _q.z - o.z) - Math.atan2(o.x - _p.x, o.z - _p.z)) / .45 * g.v * g.v * .02; // into the bend
+      if (g.weave) { const f = g.weave * W.room(g.wide, S0), a = s * .85 + this.beat * 6, k = f * Math.sin(a) * Math.min(1, s / 3, (g.L - s) / 3); o.x += Math.cos(yaw) * k; o.z -= Math.sin(yaw) * k; yaw += Math.cos(a) * f * .6; this.tilt += Math.sin(a) * f * g.v * g.v * .014; }
+      if (g.back < 0) yaw += PI; o.yaw = turn(g.yaw0, yaw, ss(0, .45, w)); o.y = footY(o.x, o.z) + lerp(g.dy0, g.dy1, clamp(w / g.T));
     } else {
-      o.x = g.x; o.z = g.z; let yaw = g.yaw; if (g.follow) { const f = g.follow; if (f !== this && f.segs.length && !f.segs[f.i]?.follow) { f.spot(clamp(u, f.start, f.end), _h); if (Math.hypot(_h.x - g.x, _h.z - g.z) > .3) yaw = Math.atan2(_h.x - g.x, _h.z - g.z); } }
+      o.x = g.x; o.z = g.z; if (g.go) { const k = ss(0, Math.min(1.2, (g.u1 - g.u0) * .85), w); o.x += g.go[0] * k; o.z += g.go[1] * k; }
+      let yaw = g.yaw; if (g.follow) { const f = g.follow; if (f !== this && f.segs.length && !f.segs[f.i]?.follow) { f.spot(clamp(u, f.start, f.end), _h); if (Math.hypot(_h.x - g.x, _h.z - g.z) > .3) yaw = Math.atan2(_h.x - g.x, _h.z - g.z); } }
       o.yaw = turn(g.yaw0, yaw, ss(0, g.turn, w)); o.y = footY(o.x, o.z) + g.dy;
     }
     return true;
   }
   at(t, o) {
-    const u = t - this.scene.T0, S = this.segs, n = S.length; if (!n || u < S[0].u0 || u >= S[n - 1].u1) { o.hide = true; return; }
+    const u = t - this.scene.T0, S = this.segs, n = S.length; o.lean = 0; o.pin = false; o.gaze = null; o.gazeK = 0; if (!n || u < S[0].u0 || u >= S[n - 1].u1) { o.hide = true; return; }
     o.hide = false; o.s = this.s; o.mix = 0; o.clip2 = null; this.spot(u, o); const i = this.i, g = S[i], w = u - g.u0; o.clip = g.clip; o.phase = this._phase(g, u);
+    if (g.move) {
+      const W = g.way, s = this.dist; o.lean = clamp(this.tilt, -.17, .17) * ss(0, .5, w); o.pin = g.pin || !!(g.dy0 || g.dy1) || s < W.a || W.b > 0 && s > W.len - W.b || PINNED.has(g.clip) || this.scene.raised && o.z < TKTS.zFront + .3;
+      // Now and then a look at whoever walks along, over the shoulder, or at the street.
+      if ((g.over || g.sides) && w > .6 && g.u1 - u > .6) { const q = Math.floor(u / 3.3), r = this.die(200 + mod(q, 500)), k = r < (g.over ? g.odds : .30) ? ss(.05, .6, u - q * 3.3) * ss(g.over === 'runLookBack' ? 1.5 : 3.2, g.over === 'runLookBack' ? 1.0 : 2.6, u - q * 3.3) : 0; if (k > .01) { o.clip2 = g.over || g.sides[Math.floor(r * 40) % g.sides.length]; o.phase2 = o.phase; o.mix = k; } }
+    } else {
+      o.pin = g.pin || !!g.dy || PINNED.has(g.clip) || this.scene.raised && o.z < TKTS.zFront + .3 || g.clip === this.down[0] && w > g.len * .55;
+      const f = g.with && !g.go ? g.with.o : null; if (f && !f.hide && Math.hypot(f.x - o.x, f.z - o.z) < 14) { const e = this.eye; e.x = f.x; e.z = f.z; e.y = f.y + (/^dead|^sit$|^h_(seat|kneel|lace|pick|drum)/.test(f.clip) ? .75 : 1.56 * (f.s || 1)); o.gaze = e; o.gazeK = .85 * ss(.1, .7, w); }
+    }
     if (i && w < g.fade) { const p = S[i - 1]; if (p.clip !== g.clip || p.once) { o.clip2 = p.clip; o.phase2 = this._phase(p, u); o.mix = 1 - ss(0, g.fade, w); } }
   }
   where(u) { const o = { x: 0, y: 0, z: 0, yaw: 0 }; this.spot(clamp(u, this.start, this.end), o); return o; }
-  /** Drop everything and get away. */
+  /** Drop everything and get away. Everybody in his own way: at once, after a moment's freeze, with hands up first, or crouching. */
   panic(u, r) {
-    const S = this.segs, n = S.length; if (this.calm || this.gone || !n || u < S[0].u0 + .3 || u > S[n - 1].u1 - 1) return; const p = this.where(u), i = this.i, g = S[i]; if (/fall|dead|run/.test(g.clip)) return;
-    this.gone = true; const keep = [S.slice(), this.cur, this.doors.slice()]; S.length = i + 1; g.u1 = u; this.cur = { u, x: p.x, z: p.z, yaw: p.yaw }; this.doors = this.doors.filter((d) => d[1] < u);
-    try { this.do('cower', .35 + r * 1.6); this.leave({ run: true, min: 9 }); } catch { this.segs = keep[0]; g.u1 = keep[0][i + 1] ? keep[0][i + 1].u0 : g.u0 + (g.move ? g.T : g.u1 - g.u0); this.cur = keep[1]; this.doors = keep[2]; }
+    const S = this.segs, n = S.length; if (this.calm || this.gone || !n || u < S[0].u0 + .3 || u > S[n - 1].u1 - 1) return; const p = this.where(u), i = this.i, g = S[i]; if (/^fall|^dead|^run/.test(g.clip) || g.move && (g.dy0 || g.dy1)) return;
+    this.gone = true; const keep = [S.slice(), this.cur, this.doors.slice(), g.u1]; S.length = i + 1; g.u1 = u; this.cur = { u, x: p.x, z: p.z, yaw: p.yaw }; this.doors = this.doors.filter((d) => d[1] < u);
+    try {
+      const h = this.die(90), C = this.K.clips; this.scared = true; if (g.dy) this.to([p.x + Math.sin(p.yaw) * .55, p.z + Math.cos(p.yaw) * .55], { line: true, dy0: g.dy, dy1: .001, v: 1.7 });
+      if (h < .22) this.do(kin(C, 'startle', r), Math.min(.8, this.dur(kin(C, 'startle', r))), { keep: true }).do('stand', .5 + r * 1.2, { keep: true }); else if (h < .36) this.do('handsUp', 1.4 + r * 1.6); else if (h < .72) this.do(kin(C, 'cower', r), .5 + r * 2.4, { keep: true }); else this.do(kin(C, 'startle', r), .35 + r * .3, { keep: true });
+      this.leave({ run: true, min: 9 });
+    } catch { this.segs = keep[0]; g.u1 = keep[3]; this.cur = keep[1]; this.doors = keep[2]; this.scared = false; }
   }
 }
 const _f = { x: 0, y: 0, z: 0, yaw: 0 }, _h = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -483,15 +602,27 @@ class Thing {
 // Written on its own clock: u = 0 is when the first person who matters arrives. Local x is to the performers' left, z toward the lane people pass on.
 class Scene {
   constructor(H, type, site, seed, start) {
-    this.H = H; this.type = type; this.seed = seed; this.rnd = rng(seed); this.x = site.x; this.z = site.z; this.yaw = site.yaw; this.site = site; this.cast = []; this.things = []; this.beats = []; this.hazards = []; this.smokes = []; this.solids = []; this.used = new Set(); this.done = 0; this.dim = null; this.T0 = start; this.start = start; this.paths = new Map(); this.shots = [];
-    const def = PLAY[type]; def.make(this, this.p.bind(this)); let u0 = 0, u1 = 0; for (const a of this.cast) if (a.segs.length) { u0 = Math.min(u0, a.start); u1 = Math.max(u1, a.end); } for (const t of this.things) { if (t.set) u1 = Math.max(u1, t.until || 0); if (t.car) u0 = Math.min(u0, t.car.from); } // a car drives up first, it never just stands there
+    this.H = H; this.type = type; this.seed = seed; this.rnd = rng(seed); this.x = site.x; this.z = site.z; this.yaw = site.yaw; this.site = site; this.cast = []; this.things = []; this.beats = []; this.hazards = []; this.smokes = []; this.solids = []; this.used = new Set(); this.done = 0; this.dim = null; this.T0 = start; this.start = start; this.paths = new Map(); this.shots = []; this.grips = [];
+    const def = PLAY[type]; this.raised = def.at === 'steps'; def.make(this, this.p.bind(this)); this.finish(def); let u0 = 0, u1 = 0; for (const a of this.cast) if (a.segs.length) { u0 = Math.min(u0, a.start); u1 = Math.max(u1, a.end); } for (const t of this.things) { if (t.set) u1 = Math.max(u1, t.until || 0); if (t.car) u0 = Math.min(u0, t.car.from); } // a car drives up first, it never just stands there
     this.T0 = start - u0; this.stop = Math.max(u1, this.last || 0); this.beats.sort((a, b) => a.u - b.u); this.id = type + ':' + seed;
+  }
+  /** Everything has its time now: whoever has nothing in hand passes the long waits as people do, and those who leave side by side keep step and look at each other. */
+  finish(def) {
+    const straight = new Set(); for (const t of this.things) t.keys.forEach((k, i) => { const h = k.pose.who; if (!h) return; straight.add(k.pose); if (k.pose.hand !== 'head' && k.pose.hand !== 'root') h.held.push({ u0: k.u, u1: Math.min(t.off, i + 1 < t.keys.length ? t.keys[i + 1].u + .3 : 1e9), hand: k.pose.hand }); });
+    for (const g of this.grips) if (!straight.has(g) && !g.spare) g.who.busy = true; // held in some more complicated way: a lead, one end of a banner
+    if (!def.exact) for (const a of this.cast) a.recast(!!def.row);
+    for (const a of this.cast) {
+      const g = a.segs[a.segs.length - 1]; if (!g || !g.to || !g.off || g.over || !a.K.clips.walkTalkL || !/^walk|^hurry/.test(g.clip)) continue;
+      const b = this.cast.find((q) => { if (q === a || !q.segs.length) return false; const h = q.segs[q.segs.length - 1]; return h.to === g.to && h.off * g.off < 0 && Math.abs(h.u0 - g.u0) < 1.2 && /^walk|^hurry/.test(h.clip); }); if (!b) continue;
+      const h = b.segs[b.segs.length - 1], v = Math.min(g.v, h.v); for (const [p, q] of [[a, g], [b, h]]) { if (q.lap || q.v === v) continue; const door = p.doors[p.doors.length - 1]; q.v = v; q.T = q.L / v + (q.ei + q.eo) / 2; q.u1 = q.u0 + q.T; p.cur.u = q.u1; if (door && q.to.door === door[0]) door[1] = q.u1 - q.to.toLeaf / v; }
+      g.over = g.off > 0 ? 'walkTalkL' : 'walkTalkR'; g.odds = .55;
+    }
   }
   R(a, b) { return a + (b - a) * this.rnd(); }
   one(list) { return list[Math.floor(this.rnd() * list.length)]; }
   chance(p) { return this.rnd() < p; }
   p(x, z) { const s = Math.sin(this.yaw), c = Math.cos(this.yaw); return [this.x + x * c + z * s, this.z - x * s + z * c]; }
-  path(a, b) { const k = a.map(Math.round).join() + '>' + b.map(Math.round).join(), hit = this.paths.get(k); if (hit) return [a, ...hit.slice(1, -1), b]; const l = this.H.ground.path(a, b); if (!l) throw new Error('no way through'); this.paths.set(k, l); return l; }
+  path(a, b) { const key = (q) => Math.round(q[0] * 2) + ',' + Math.round(q[1] * 2), k = key(a) + '>' + key(b), hit = this.paths.get(k); if (hit) return [a, ...hit.slice(1, -1), b]; const l = this.H.ground.path(a, b); if (!l) throw new Error('no way through'); this.paths.set(k, l); return l; }
   /** A way in or out on this side of the avenue. dir: only north (-1) or south (1) of the scene; far: prefer distance. */
   exit({ min = 5, max = 75, dir = 0, not = null, far = false } = {}) {
     const side = this.x < 0 ? -1 : 1, L = this.H.exits.filter((e) => e.side === side && e !== not && (!dir || (e.z - this.z) * dir > 0)).map((e) => ({ e, d: Math.hypot(e.x - this.x, e.z - this.z) })).filter((q) => q.d > min && q.d < max).sort((a, b) => a.d - b.d); if (!L.length) { if (min > 1 || max < 150 || dir) return this.exit({ min: 0, max: 240, not }); throw new Error('no way out'); }
@@ -500,16 +631,26 @@ class Scene {
   /** Someone nobody else in this scene looks like. */
   who(kind = null, s = 0) { const L = kind ? this.H.kinds[kind] : this.rnd() < .5 ? this.H.kinds.man : this.H.kinds.woman; let k = this.one(L); for (let i = 0; i < 8 && (this.used.has(k) || k === this.H.avoid); i++) k = this.one(L); k = this.H.instead(k); this.used.add(k); const a = new Actor(this, k, s || this.R(.965, 1.035)); this.cast.push(a); return a; }
   prop(type, tint = null, s = 1) { const t = new Thing(type, tint, s); this.things.push(t); return t; }
+  /** A hand (or head, chest, hips) in the world: as the crowd drew it last, carried on to this moment. Whoever is not on screen is worked out from the clip. */
+  limb(a, j, M) {
+    const C = this.H.ctx.crowd, b = a.body, o = a.o, L = a.last, dx = o.x - L.x, dz = o.z - L.z;
+    if (C && C.bone && b && b.row === 0 && Math.abs(L.t - b.seen) < 1e-3 && Math.abs(dx) + Math.abs(dz) < 1.5 && C.bone(a, BONES[j], M)) {
+      const e = M.elements, S = o.s || 1; let l = Math.hypot(e[0], e[1], e[2]) || 1; const x = e[0] / l, y = e[1] / l, z = e[2] / l; let X = e[4], Y = e[5], Z = e[6]; const d = X * x + Y * y + Z * z; X -= x * d; Y -= y * d; Z -= z * d; l = Math.hypot(X, Y, Z) || 1; X /= l; Y /= l; Z /= l;
+      e[0] = x * S; e[1] = y * S; e[2] = z * S; e[4] = X * S; e[5] = Y * S; e[6] = Z * S; e[8] = (y * Z - z * Y) * S; e[9] = (z * X - x * Z) * S; e[10] = (x * Y - y * X) * S;
+      const w = nearer(o.yaw - L.yaw), c = Math.cos(w), q = Math.sin(w), mx = b.m[12], mz = b.m[14]; _W.makeRotationY(w).setPosition(mx + dx - (mx * c + mz * q), o.y - L.y, mz + dz - (mz * c - mx * q)); return M.premultiply(_W);
+    }
+    boneMatrix(a.K, o, j, M); if (b && Math.abs(L.t - b.seen) < .3) { M.elements[12] += b.dx; M.elements[14] += b.dz; } return M;
+  }
   /** Held: in hand 'r' or 'l', or on 'head' 'chest' 'root'. up keeps it level whatever the hand does. */
   hold(a, b = 'r', { up = false, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0 } = {}) {
     const j = BONE[b], grip = j < 2 ? -.088 : 0, sx = b === 'l' ? -.012 : b === 'r' ? .012 : 0, L = new THREE.Matrix4().compose(new THREE.Vector3(up ? 0 : x + sx, up ? 0 : y + grip, up ? 0 : z + (j < 2 ? .008 : 0)), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), new THREE.Vector3(1, 1, 1)), g = new THREE.Vector3();
-    return (u, M) => {
-      const o = a.o; if (o.hide) return false; boneMatrix(a.K, o, j, M); if (!up) { M.multiply(L); return true; }
+    const fn = (u, M) => {
+      const o = a.o; if (o.hide) return false; this.limb(a, j, M); if (!up) { M.multiply(L); return true; }
       g.set(sx, grip, .008).applyMatrix4(M); const s = Math.sin(o.yaw), c = Math.cos(o.yaw); g.x += x * c + z * s; g.y += y; g.z += -x * s + z * c; _q1.setFromEuler(_e.set(rx, o.yaw + ry, rz)); M.compose(g, _q1, _s1.set(1, 1, 1)); return true;
-    };
+    }; fn.who = a; fn.hand = b; this.grips.push(fn); return fn;
   }
   /** A case on wheels behind them: on the ground, its handle in the hand. */
-  tow(a, b = 'r') { const f = this.hold(a, b, { up: true, z: -.24, rx: .35 }); return (u, M) => { if (!f(u, M)) return false; M.elements[13] = a.o.y + .02; return true; }; }
+  tow(a, b = 'r') { const f = this.hold(a, b, { up: true, z: -.24, rx: .35 }), t = (u, M) => { if (!f(u, M)) return false; M.elements[13] = a.o.y + .02; return true; }; f.spare = true; t.who = a; t.hand = b; return t; }
   /** Lying or standing somewhere. */
   put(pt, { y = 0, ry = 0, rx = 0, rz = 0 } = {}) { const M0 = new THREE.Matrix4().compose(new THREE.Vector3(pt[0], footY(pt[0], pt[1]) + y, pt[1]), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, this.yaw + ry, rz, 'YXZ')), new THREE.Vector3(1, 1, 1)); return (u, M) => { M.copy(M0); return true; }; }
   /** Rolls from pt along dir for dist metres after u0, slowing down. */
@@ -520,13 +661,19 @@ class Scene {
   /** Something heavy that has to be there before anyone looks; it slips in and out only while unseen. */
   dress(type, pose, { until = 0, tint = null, s = 1 } = {}) { const t = this.prop(type, tint, s).key(-1e4, pose); t.set = true; t.shown = false; t.until = until; return t; }
   draw(u0, u1, r, { film = .35, share = .45, a = null, pt = null, look = null } = {}) { for (let u = u0; u < u1 - 2; u += 5) this.beats.push({ u, a, pt, look, r, share: share * .8, kind: 'watch', film }); return this; }
+  /** The end of a show: those who watched clap, laugh or wave. */
+  cheer(u, r, { a = null, pt = null, share = .8 } = {}) { this.beats.push({ u, a, pt, r, share, kind: 'cheer', film: 0 }); return this; }
+  /** Something light in the wind: from one point to another, tumbling, lifted now and then. */
+  blow(from, to, u0, T, h = .5, seed = 0, lie = -H) { return (u, M) => { const k = clamp((u - u0) / T), f = 1 - (1 - k) * (1 - k), x = lerp(from[0], to[0], f), z = lerp(from[1], to[1], f), y = h * Math.abs(Math.sin(k * PI * 2.5 + seed)) * (1 - k); M.compose(_v.set(x + Math.sin(k * 9 + seed) * .12 * (1 - k), footY(x, z) + .02 + y, z), _q1.setFromEuler(_e.set(lie + Math.sin(k * 11 + seed) * 1.1 * (1 - k), seed * 2 + k * 5, Math.sin(k * 8 + seed * 3) * .8 * (1 - k))), _s1.set(1, 1, 1)); return true; }; }
+  /** How far along somebody's way [x, z] is, m metres after they set off for exit E from pt. */
+  ahead(pt, E, m) { const w = new Way(this.path(pt, E.node)), o = w.at(Math.min(m, w.len * .6), { x: 0, z: 0 }); return [o.x, o.z]; }
   scare(u, r, { a = null, pt = null, kind = 'flee', share = .8 } = {}) { this.beats.push({ u, a, pt, r, share, kind, film: .15 }); return this; }
   risk(kind, how, u0, u1, r, level, { a = null, pt = null } = {}) { if (kind === 'free' && !this.chance(level + .35)) return this; this.hazards.push({ kind, how, u0, u1, r, level, a, pt }); return this; }
   smoke(u0, u1, src, { n = 7, life = 3, size = [.15, .8], rise = 1.8, drift = .35, col = [.30, .32, .40], a = .5, burst = false } = {}) { this.smokes.push({ u0, u1, src, n, life, size, rise, drift, col, a, burst }); return this; }
   solid(u0, u1, pt, r, th = null) { this.solids.push({ u0, u1, x: pt[0], z: pt[1], r, th }); return this; }
-  bang(u, a, { r = 34, flash = true } = {}) { this.scare(u, r, { a }); const tip = this.hold(a, 'r', { y: -.26, z: .03 }); if (flash) this.smoke(u, u + .12, (o) => { o.pose = tip; return o; }, { n: 1, life: .12, size: [.05, .16], rise: 0, drift: 0, col: [3.2, 1.7, .6], a: .95, burst: true }); return this; }
+  bang(u, a, { r = 34, flash = true } = {}) { this.scare(u, r, { a }); const tip = this.hold(a, 'r', { y: -.26, z: .03 }); tip.spare = true; if (flash) this.smoke(u, u + .12, (o) => { o.pose = tip; return o; }, { n: 1, life: .12, size: [.05, .16], rise: 0, drift: 0, col: [3.2, 1.7, .6], a: .95, burst: true }); return this; }
   /** People who stop to see: in from the street, round the performers, and away again. */
-  crowd(n, u0, u1, r, { arc = 2.3, clips = ['look', 'film', 'h_clap', 'look', 'stand'], late = 14, face = null } = {}) {
+  crowd(n, u0, u1, r, { arc = 2.3, clips = ['look', 'film', 'h_clap', 'look', 'stand', 'laugh', 'argue'], late = 14, face = null } = {}) {
     const out = []; for (let i = 0; i < n; i++) { const a = this.who(), k = n > 1 ? i / (n - 1) - .5 : 0, th = k * arc + this.R(-.12, .12), q = r + this.R(-.25, .55), U = u0 + this.R(0, late), c = this.one(clips); a.enter(U, this.p(Math.sin(th) * q, Math.cos(th) * q)); const f = face || [this.x, this.z]; a.do(c, this.R(5, 9), { face: f }); while (a.cur.u < u1 - 6) a.do(this.one(clips), this.R(5, 11), { face: f }); a.until(u1 + this.R(0, 5), 'stand', { face: f }).leave(); out.push(a); } return out;
   }
   /** Leashed animal trailing its owner. */
@@ -550,31 +697,40 @@ class Scene {
 }
 
 // ═════════════════════════════════════════════ WHAT CAN HAPPEN ═════════════════════════════════════════════
+// row: tempers are up, so talk means quarrel. exact: every gesture as written, nothing filled in.
 // at: open 3 m round, mid 2 m, nook 1.2 m, front = against a shop wall, kerb, road = side street mouth, steps = the red steps, cart, shed, sign.
 const TINTS = [PAL.red, PAL.cab, PAL.bottle, PAL.navy, PAL.white, PAL.copper, PAL.ochre, PAL.oxblood, PAL.denim], COATS = [PAL.camel, PAL.umber, PAL.bone, PAL.soot, PAL.rust];
 const cycle = (a, list, U, o) => { let i = Math.floor(a.beat * list.length); while (a.cur.u < U - .8) { a.do(list[i++ % list.length], Math.min(U - a.cur.u, 2.4 + ((a.beat * 37 + i * 1.7) % 3.4)), o); } return a; };
 
 const PLAY = {
   // ------------------------------------------------ crime and trouble
-  snatch: { at: 'mid', make(S, p) { // handbag gone in one stride; he gets away, trips, or runs into the wrong stranger
-    const v = S.who('woman'), h = S.who('man'), end = S.one(['away', 'trip', 'caught']), F = S.exit({ min: 24 }), bag = S.prop('handbag'), w = S.R(2.5, 6);
+  snatch: { at: 'mid', row: 1, make(S, p) { // handbag gone in one stride; he gets away, trips, or runs into the wrong stranger
+    const v = S.who('woman'), h = S.who('man'), end = S.one(['away', 'trip', 'caught', 'drop']), F = S.exit({ min: 24 }), bag = S.prop('handbag'), w = S.R(2.5, 6);
     v.enter(0, p(.2, 0)).do('look', w + .5, { face: p(0, 6) }); h.enter(w, p(-.5, -.55), { not: v.from, v: 1.9 }).do('grab', .55, { face: p(.2, 0) }); const u = w + .3; bag.key(-1e4, S.hold(v, 'l')).key(u, S.hold(h, 'l'), { blend: .22 });
     const run = S.path(p(-.5, -.55), F.node), way = new Way(run), M = way.at(Math.min(15, way.len * .5), { x: 0, z: 0 }), m = [M.x, M.z]; v.do('hurt', .8, { face: h }); S.scare(u + .4, 9, { a: v, kind: 'watch', share: .8 });
     if (end === 'away') { h.leave({ run: true, exit: F }); v.do('point', 2.4, { follow: h }).do('phone', 7).leave(); S.scare(u + 3, 7, { a: h, kind: 'back' }); }
+    else if (end === 'drop') { // somebody simply stands in the way with a flat hand, and the bag is not worth it
+      const c = S.who(), dx = m[0] - S.x, dz = m[1] - S.z, l = Math.hypot(dx, dz) || 1, st = [m[0] + dx / l * 1.5, m[1] + dz / l * 1.5]; h.to(m, { run: true }); const q = h.cur.u, bp = [m[0] + dz / l * .7, m[1] - dx / l * .7]; c.enter(q - S.R(2, 4), st, { exit: F }).until(q - .5, 'look', { follow: h }).do('handStop', 1.6, { face: m }); h.do('startle', .7, { face: c }); bag.key(h.cur.u - .3, S.put(bp, { rx: H * .9 }), { blend: .45, arc: .2 }); h.leave({ run: true, not: F, min: 14 });
+      c.do('point', 1.6, { follow: h }).to([bp[0] + .5, bp[1]], {}).do('h_pick', 1.2, { face: bp }); bag.key(c.cur.u - .4, S.hold(c, 'r')); v.do('look', 1.6, { follow: h }).to([bp[0] - .7, bp[1] + .3], { v: 2.6, run: true }); const g = Math.max(c.cur.u, v.cur.u) + .3; c.until(g, 'stand', { face: v }).do('h_give', 1.7, { face: v }); v.until(g, 'stand', { face: c }); bag.key(g + .8, S.hold(v, 'l'), { blend: .3 }); v.do('stand', 1.4, { face: c }).do('h_wring', 1.8, { face: c }).leave(); c.do('waveHi', null, { face: v }).leave(); S.draw(q, q + 6, 8, { a: c });
+    }
     else if (end === 'trip') { h.to(m, { run: true }).do('fall', .9); bag.key(h.cur.u - .5, S.put([m[0] + .9, m[1] + .3], { rx: H * .9 }), { blend: .5, arc: .4 }); const q = h.cur.u; h.do('dead', 1.5).do('h_pick', 1).leave({ run: true, exit: F }); v.do('point', .8, { follow: h }).to([m[0] + .8, m[1] + .9], { run: true, v: 3.1 }).do('h_pick', 1.3, { face: [m[0] + .9, m[1] + .3] }); bag.key(v.cur.u - .5, S.hold(v, 'l')); v.do('stand', 2).leave(); S.scare(q, 8, { a: h, kind: 'watch' }); }
     else { const c = S.who('man'); h.to(m, { run: true }); const q = h.cur.u; c.enter(q - S.R(1, 3), [m[0] + .55, m[1] + .55], { exit: F }).until(q - .1, 'look', { follow: h }).do('grab', .9, { face: m }).do('argue', 5, { face: m }); h.do('hurt', .7).do('handsUp', 5.2, { face: c }).leave({ run: true, not: F, min: 14 }); bag.key(q + 1.2, S.hold(c, 'r')); v.do('point', 1, { follow: h }).to([m[0] + 1.3, m[1] - .2], { run: true, v: 3 }).do('stand', 1.6, { face: c }); bag.key(v.cur.u - .5, S.hold(v, 'l')); c.until(v.cur.u + .8, 'stand', { face: v }).leave(); v.do('h_clap', 1.6, { face: c }).leave(); S.draw(q, q + 9, 9, { a: c }); S.risk('hurt', 'fists', q, q + 3, 1.6, .25, { pt: m }); }
     S.risk('hurt', 'crash', u, h.end - 1, 1.0, .25, { a: h }).risk('distract', 'row', u, u + 12, 12, .5, { a: v });
   } },
   pickpocket: { at: 'mid', make(S, p) { // so quiet that only the mark's face tells it, too late
     const m = S.who(), t = S.who('man'), f = S.who(), wal = S.prop('wallet'); m.enter(0, p(0, 0)).do('film', 9, { face: p(1, 8) }); f.enter(1.5, p(.9, .6), { not: m.from }).do('point', 3, { face: p(5, 7) }).do('look', 3.5, { face: p(3, 8) }).leave({ not: m.from });
-    t.enter(5.6, p(-.35, -.42), { not: m.from, v: 1.0 }).do('grab', .8, { face: p(0, 0), rate: .8 }).leave({ v: 1.55 }); wal.key(-1e4, S.hold(m, 'root', { x: -.10, y: -.05, z: -.17 })).key(6.1, S.hold(t, 'r'), { blend: .3 }); m.do('stand', 2).do('h_wring', 2.6).do('look', 1.4, { face: p(-5, 1) });
-    if (S.chance(.5)) { m.do('point', 2.2, { follow: t }).leave({ run: true, exit: t.from }); S.scare(16.5, 9, { a: m, kind: 'watch' }); } else m.do('phone', 7).leave(); S.risk('distract', 'row', 11, 18, 7, .3, { a: m });
+    t.enter(5.6, p(-.35, -.42), { not: m.from, v: 1.0 }).do('grab', .8, { face: p(0, 0), rate: .8 }); const way = S.rnd(); if (way >= .28) t.leave({ v: 1.55 }); wal.key(-1e4, S.hold(m, 'root', { x: -.10, y: -.05, z: -.17 })).key(6.1, S.hold(t, 'r'), { blend: .3 }); m.do('stand', 2).do('h_wring', 2.6).do('look', 1.4, { face: p(-5, 1) });
+    if (way < .28) { // somebody saw it, and there is a flat hand in the way
+      const g = S.who(); t.to(p(-1.5, -1.3), { v: 1.25 }); const u = t.cur.u; g.enter(u - .3, p(-2.35, -1.95), { v: 1.5, not: m.from }).do('handStop', 1.5, { face: t }).until(u + 2.5, 'look', { face: t }); t.do('startle', .8, { face: g }).do('h_give', 1.7, { face: g }); wal.key(u + 1.65, S.hold(g, 'r'), { blend: .3 }); t.leave({ run: true, min: 12 });
+      g.until(u + 3, 'look', { follow: t }).to(p(-.66, -.36), {}).until(m.cur.u, 'stand', { face: m }).do('h_give', 1.7, { face: m }); wal.key(g.cur.u - .8, S.hold(m, 'l'), { blend: .3 }); m.until(g.cur.u - 1.5, 'h_wring', { face: g }).do('startle', .7, { face: g }).do('stand', 1.6, { face: g }).do('laugh', 1.6, { face: g }).leave(); g.do('stand', 1, { face: m }).do('waveHi', null, { face: m }).leave();
+    } else if (way < .62) { m.do('point', 2.2, { follow: t }).leave({ run: true, exit: t.from }); S.scare(16.5, 9, { a: m, kind: 'watch' }); } else m.do('phone', 7).leave(); S.risk('distract', 'row', 11, 18, 7, .3, { a: m });
   } },
-  fight: { at: 'mid', make(S, p) {
+  fight: { at: 'mid', row: 1, make(S, p) {
     const a = S.who('man'), b = S.who('man'), c = S.who(), d = S.who(), n = 2 + Math.floor(S.rnd() * 3); a.enter(0, p(-.55, 0)); b.enter(.6, p(.55, 0), { not: a.from }); a.do('argue', 3.4, { face: b }); b.do('argue', 2.8, { face: a }); let u = 3.4;
     for (let i = 0; i < n; i++) { const [x, y] = i % 2 ? [b, a] : [a, b]; x.until(u, 'argue', { face: y }).do('h_shove', .75, { face: y }); y.until(u + .22, 'stand', { face: x }).do('hurt', .5, { face: x }); const d = y === a ? -1 : 1; y.to(p(d * S.R(1.0, 1.25), S.R(-.25, .25)), { line: true, rev: true, v: 1.2 }).to(p(d * .55, 0), { line: true, v: 1.3 }); u += S.R(2.9, 3.5); }
     if (S.chance(.45)) { a.until(u, 'argue', { face: b }).do('h_shove', .75); b.until(u + .25, 'argue').do('fall', null).do('dead', 3).do('h_pick', 1.4); u += 1; } c.enter(u - .4, p(-1.25, .2), { exit: a.from }).do('grab', 1, { face: a }).do('argue', 3.6, { face: a }).leave({ back: true }); d.enter(u + .3, p(1.3, .15), { exit: b.from }).do('grab', .9, { face: b }).do('stand', 3.2, { face: b }).leave({ back: true });
-    a.until(u + 1, 'argue', { face: b }).do('argue', 2.2, { face: c }).leave({ exit: c.from, off: -.4 }); b.until(u + 2, 'argue', { face: a }).do('point', 1.6, { face: a }).leave({ exit: d.from, off: .4 });
+    if (S.chance(.25)) { a.until(u + 3.4, 'argue', { face: b }).do('foldArms', 2.6, { face: b }).do('shrug', null, { face: b }); b.until(u + 4.2, 'argue', { face: a }).do('h_wring', 2, { face: a }); const q = Math.max(a.cur.u, b.cur.u); a.until(q, 'stand', { face: b }).to(p(-.2, 0), { line: true }).do('h_hug', 2.6, { face: b }); b.until(q, 'stand', { face: a }).to(p(.2, 0), { line: true }).do('h_hug', 2.6, { face: a }); const E = S.exit(); a.leave({ exit: E, off: -.35 }); b.leave({ exit: E, off: .35 }); }
+    else { a.until(u + 1, 'argue', { face: b }).do('argue', 2.2, { face: c }).leave({ exit: c.from, off: -.4 }); b.until(u + 2, 'argue', { face: a }).do('point', 1.6, { face: a }).leave({ exit: d.from, off: .4 }); }
     S.scare(2, 7, { kind: 'back' }).draw(3, u + 4, 14, { film: .6, share: .6 }).risk('hurt', 'fists', 3.2, u + 1, 1.7, .4).risk('distract', 'row', 3, u + 4, 14, .7).risk('free', 'fight', 4, u + 1, 9, .25);
   } },
   chase: { at: 'mid', make(S, p) { // one runs, two in step behind him; it passes and is gone
@@ -582,19 +738,19 @@ const PLAY = {
     const E = S.exit({ min: 18, dir: Math.sign(S.z - A.z) || 1, not: A }); h1.pass(2.1, p(0, .3), A, B, { run: true, off: .4, v: 4.35 }); if (S.chance(.4)) h2.enter(2.9, p(-.4, 0), { exit: A, run: true, v: 4.2 }).do('stand', 1.4, { follow: h1 }).do('point', 1.4, { follow: h1 }).do('phone', 5).leave({ v: 1.7, exit: E }); else h2.pass(2.9, p(0, .3), A, B, { run: true, off: -.4, v: 4.25 });
     S.scare(-1, 7, { a: r, kind: 'back', share: .9 }).scare(3, 8, { a: h1, kind: 'watch' }).scare(6, 7, { a: r, kind: 'back', share: .8 }).risk('hurt', 'crash', r.start, r.end, 1.1, .3, { a: r }).risk('hurt', 'crash', h1.start, h1.end, 1.2, .35, { a: h1 }).risk('distract', 'row', -2, 6, 16, .5);
   } },
-  gunman: { at: 'mid', danger: 1, make(S, p) { // argument, hand in coat, and the whole block empties
+  gunman: { at: 'mid', row: 1, danger: 1, make(S, p) { // argument, hand in coat, and the whole block empties
     const a = S.who('man'), b = S.who('man'), way = S.one(['air', 'hit', 'miss']), gun = S.prop('pistol'); a.calm = b.calm = true; a.enter(0, p(-1.1, 0)).do('argue', 4, { face: p(1.1, 0) }); b.enter(-.5, p(1.1, 0), { not: a.from }).do('argue', 3.2, { face: p(-1.1, 0) }).do('point', 1.6);
     gun.key(4.3, S.hold(a, 'r'), { blend: 0 }); S.scare(5, 6, { kind: 'back', share: .9 }).draw(1, 5, 9, { film: .2 });
     if (way === 'air') { a.do('h_wave', .9).until(5.6, 'h_wave'); S.bang(5.3, a); b.until(5.4, 'handsUp').do('cower', 1.8).leave({ run: true }); a.do('aim', 1.4, { face: b }).leave({ run: true, not: b.from, min: 16 }); }
     else { a.do('aim', 1.5, { face: b }).do('fire', .6); S.bang(a.cur.u - .5, a); b.until(5.0, 'handsUp', { face: a }); if (way === 'hit') { b.until(a.cur.u - .4, 'handsUp').do('hurt', .6).do('fall', null).do('dead', 13); const m = S.who('woman'); m.enter(b.cur.u - 6, p(1.5, .7), { run: true, v: 3 }).do('h_pick', 6, { face: p(1.1, 0) }); b.do('h_kneel', 4, { fade: 1 }).do('h_pick', 1); const q = Math.max(b.cur.u, m.cur.u); b.until(q).leave({ exit: m.from, clip: 'h_stagger_walk', v: .85 }); m.until(q).leave({ exit: m.from, v: .87, off: -.55 }); } else { b.do('cower', 1).leave({ run: true }); a.do('fire', .6); S.bang(a.cur.u - .45, a); } a.leave({ run: true, min: 18 }); }
     S.risk('hurt', 'gun', 4.8, 7.4, 2.4, .85, { pt: p(1.3, 0) }).risk('distract', 'scare', 5, 16, 34, .9).risk('free', 'gunfire', 5, 9, 16, .35);
   } },
-  duel: { at: 'open', danger: 1, make(S, p) { // two pairs meet, talk goes wrong, shots across the plaza
+  duel: { at: 'open', row: 1, danger: 1, make(S, p) { // two pairs meet, talk goes wrong, shots across the plaza
     const L = [0, 1, 2, 3].map(() => S.who('man')), E = S.exit(), F = S.exit({ not: E, min: 8 }), pos = [[-1.6, 0], [-2.3, -.8], [1.6, 0], [2.3, .7]], G = L.map(() => S.prop('pistol')); L.forEach((a, i) => { a.calm = true; a.enter(i % 2 ? .8 : 0, p(...pos[i]), { exit: i < 2 ? E : F, off: i % 2 ? .4 : -.3 }).do(i % 2 ? 'look' : 'argue', 5 - (i % 2) * .8, { face: p(i < 2 ? 1.6 : -1.6, 0) }); });
     const u = 5.2; L.forEach((a, i) => { a.do('aim', .9 + i * .12); G[i].key(u + i * .1, S.hold(a, 'r'), { blend: 0 }); const n = i % 2 ? 2 : 3; for (let k = 0; k < n; k++) { a.do('fire', .55 + S.R(0, .35)); S.bang(a.cur.u - .5, a, { r: k ? 12 : 40 }); } }); const down = S.one([1, 3, -1]); L.forEach((a, i) => { if (i === down) { a.do('hurt', .6).do('fall', null).do('dead', 14).do('h_kneel', 3, { fade: 1 }).do('h_pick', 1).leave({ clip: 'h_stagger_walk', v: .9, exit: i < 2 ? E : F }); } else a.leave({ run: true, exit: i < 2 ? E : F, off: i % 2 ? .4 : -.3 }); });
     S.risk('hurt', 'gun', u + .9, u + 4, 3.2, 1).risk('distract', 'scare', u, u + 14, 40, 1).risk('free', 'gunfire', u, u + 5, 20, .5);
   } },
-  arrest: { at: 'mid', make(S, p) { // two plain coats walk up on either side of him
+  arrest: { at: 'mid', row: 1, make(S, p) { // two plain coats walk up on either side of him
     const m = S.who('man'), a = S.who(), b = S.who(), E = S.exit({ min: 9 }); m.enter(0, p(0, 0)).do('phone', 5, { face: p(2, 6) }); a.enter(5.2, p(-.8, .5), { exit: E }).do('point', 1.6, { face: m }); b.enter(5.8, p(.75, -.6), { exit: E }).do('stand', 1.4, { face: m });
     if (S.chance(.25)) { m.do('stand', 1).leave({ run: true, not: E, min: 16 }); a.leave({ run: true, exit: S.exit({ min: 14, not: E }) }); b.do('phone', 6).leave({ exit: E }); S.scare(7.5, 9, { a: m, kind: 'back' }); } else { m.do('handsUp', 4.6, { face: a }); b.to(p(.12, -.62), { line: true, v: .8 }).do('grab', 1.4, { face: m }).until(12); a.do('argue', 3.8, { face: m }).until(12); m.do('h_cuffs', 3.4); const U = 15.4; a.do('phone', 2.8); m.until(U).leave({ exit: E, clip: 'h_cuffs_walk', v: 1.05 }); a.until(U).leave({ exit: E, v: 1.05, off: .55 }); b.until(U + .5).leave({ exit: E, v: 1.05, off: -.55 }); }
     S.draw(5, 15, 13, { film: .55 }).risk('distract', 'row', 5, 16, 13, .5).risk('free', 'police', 8, 15, 10, .3);
@@ -612,14 +768,14 @@ const PLAY = {
     c.enter(8.9, S.by(4.2, 1), { exit: r.from, run: true, v: 3.9 }).do('h_shove', .75, { face: S.by(-30, 0) }).do('point', 1.8).do('phone', 7).leave(); if (S.chance(.5)) { const g = S.prop('pistol'); g.key(5.0, S.hold(r, 'l'), { blend: 0 }); } S.last = 16; car.until = 16;
     S.scare(1, 9, { a: r, kind: 'back', share: .9 }).draw(6, 14, 14, { pt: S.by(3, 0) }).risk('hurt', 'crash', 9.4, 14, 2.4, .7, { pt: S.by(-6, 0) }).risk('hurt', 'crash', r.start, 6, 1.1, .3, { a: r }).risk('distract', 'row', 0, 14, 15, .6);
   } },
-  cardsharp: { at: 'nook', make(S, p) { // three cards, a shill who wins, a mark who does not, and one long whistle
+  cardsharp: { at: 'nook', row: 1, make(S, p) { // three cards, a shill who wins, a mark who does not, and one long whistle
     const d = S.who('man'), sh = S.who(), m = S.who(), lo = S.who('man'), T = S.prop('table'), C = S.prop('cards'), U = S.R(26, 38), hat = S.prop('hat'), bust = S.chance(.65), pt = p(0, 0), flat = { up: true, x: -.12, y: -.34, z: .05, rz: H * .96, ry: H };
     d.enter(0, p(0, -.55)).do('h_pick', 1.6, { face: p(0, 4) }); T.key(-1e4, S.hold(d, 'l', flat)).key(.5, S.put(pt), { blend: .9 }); hat.key(-1e4, S.hold(d, 'head', { y: .195, z: .005 })); C.key(2.0, S.put(pt, { y: .757 }), { blend: 0 }); d.do('h_deal', U - 2); lo.enter(1, p(1.9, -.4), { exit: d.from }).do('look', 8, { face: p(8, 3) }); cycle(lo, ['look', 'stand', 'look'], U - 1.5, { face: p(-8, 3) });
     sh.enter(5, p(-.45, .68)).do('stand', 4, { face: pt }).do('point', 1.4).do('h_clap', 1.6).until(U - .5, 'look', { face: pt }); m.enter(12, p(.42, .72)).do('look', 4, { face: pt }).do('point', 1.6).do('stand', 2.4).do('argue', 3).until(U - 2, 'argue', { face: pt });
     if (bust) { lo.do('h_wave', 1.5, { face: d }).leave({ run: true }); C.hide(U + .5); d.do('h_pick', .8, { face: pt }); T.key(U + .3, S.hold(d, 'l', flat), { blend: .4 }); d.leave({ run: true, min: 12 }); sh.leave({ v: 1.7 }); m.do('h_wring', 2.4).do('look', 3, { follow: d }).leave(); } else { m.leave(); sh.do('stand', 1).leave(); lo.until(U + 2).leave({ back: true }); C.hide(U + .9); d.do('h_pick', 1.8, { face: pt }); T.key(U + .9, S.hold(d, 'l', flat), { blend: .6 }); d.leave({ back: true }); }
     S.draw(8, U, 8, { film: .1, share: .3 }).risk('distract', 'show', 4, U, 7, .4).solid(1.2, U + .4, pt, .5);
   } },
-  jumper: { at: 'nook', make(S, p) { // cutting in where people were waiting
+  jumper: { at: 'nook', row: 1, make(S, p) { // cutting in where people were waiting
     const q = [0, 1, 2, 3].map(() => S.who()), x = S.who('man'), U = 9; q.forEach((a, i) => { a.enter(i * 1.4, p(-1.3 + i * .85, 0)).do(S.one(['stand', 'phone', 'look']), 4, { face: p(6, 0) }).until(U + .6 + i * .35, i % 2 ? 'stand' : 'phone'); }); x.enter(U, p(.02 + .8 * .5, .62), { not: q[0].from }).do('phone', 2.6, { face: p(6, .4) }).do('argue', 4, { face: q[1] });
     q[1].do('point', 1.5, { face: x }).do('argue', 4.6, { face: x }); q[2].do('look', 3, { face: x }).do('argue', 2.4); q[0].do('film', 6, { face: x }); q[3].do('stand', 7, { face: x }); if (S.chance(.5)) { q[1].do('h_shove', .75); x.until(q[1].cur.u - .5, 'argue').do('hurt', .8); } x.do('h_wave', 1.2).leave({ v: 1.7 }); q.forEach((a, i) => a.until(22 + i * 2.1, 'stand', { face: p(6, 0) }).leave()); S.draw(10, 17, 8).risk('distract', 'row', 10, 17, 9, .4).risk('hurt', 'fists', 14, 16, 1.4, .2);
   } },
@@ -636,29 +792,30 @@ const PLAY = {
     const play = S.hold(g, 'chest', { x: -.03, y: -.235, z: .165, rz: .30, ry: .10, rx: -.08 }); gt.key(1.7, S.put(k, { y: .14, rx: -H }), { blend: 0 }).key(2.3, play, { blend: .7 }).key(U + .7, S.put(k, { y: .14, rx: -H }), { blend: .7 }).hide(U + 1.7); g.until(U, 'h_strum', { face: p(0, 5) }).do('h_bow', null).do('h_pick', 1.4, { face: k }); S.prop('gshut').key(U + 1.7, S.put(k, { y: .14 }), { blend: 0 }).key(U + 3.1, S.hold(g, 'l', { up: true }), { blend: .5 }); g.do('stand', .6).leave({ back: true });
     if (n > 1) { const d = S.who('man'), T = S.prop('tub'), T2 = S.prop('tub'), st = S.prop('crate', null, 1.35), q = p(-1.5, -.35), z = p(-1.5, .12); d.enter(.8, q, { exit: E, off: .4 }).do('h_pick', 1.4, { face: p(-1.5, 5) }); st.key(-1e4, S.hold(d, 'r', { up: true, y: -.30 })).key(1.2, S.put(q), { blend: .6 }); T.key(-1e4, S.hold(d, 'l', { up: true, y: -.40 })).key(1.6, S.put(z), { blend: .6 }); T2.key(-1e4, S.hold(d, 'l', { up: true, y: -.33 })).key(1.9, S.put(p(-1.12, .02)), { blend: .6 }); d.until(U, 'h_drum'); for (const h of ['r', 'l']) S.prop('stick').key(2.6, S.hold(d, h, { z: .02, rx: -.55 }), { blend: 0 }).hide(U + .3); d.do('h_pick', 2.4); st.key(U + 1, S.hold(d, 'r', { up: true, y: -.30 }), { blend: .5 }); T.key(U + 1.4, S.hold(d, 'l', { up: true, y: -.40 }), { blend: .5 }); T2.key(U + 1.7, S.hold(d, 'l', { up: true, y: -.33 }), { blend: .5 }); d.until(U + 3.2).leave({ back: true, off: .4 }); S.solid(2, U + 1, z, .3); }
     if (n > 2) { const h = S.who(), tr = S.prop('trumpet'); h.enter(1.4, p(1.55, -.2), { exit: E, off: -.4 }).until(6, 'stand', { face: p(1, 5) }); tr.key(-1e4, S.hold(h, 'r', { rx: 1.2 })).key(6, S.hold(h, 'head', { y: .035, z: .115 }), { blend: .5 }); while (h.cur.u < U - 6) h.do('h_horn', S.R(5, 8)).do('dance', S.R(2.5, 4)); h.until(U, 'h_horn').do('h_bow', null); tr.key(U, S.hold(h, 'r', { rx: 1.2 }), { blend: .4 }); h.leave({ back: true, off: -.4 }); }
-    S.crowd(4, 6, U - 2, 2.7); S.draw(4, U, 15, { film: .4 }).risk('distract', 'show', 3, U, 13, .55).solid(2, U + 2, k, .45);
+    const tip = S.who(); tip.enter(S.R(14, U - 12), p(.35, 1.75), { v: 1.2 }).do('look', S.R(2, 4), { face: g }).do('h_pick', 1.2, { face: k }).do(S.one(['waveHi', 'h_wave']), 1.2, { face: g }).leave();
+    S.crowd(4, 6, U - 2, 2.7); S.cheer(U + .4, 13).draw(4, U, 15, { film: .4 }).risk('distract', 'show', 3, U, 13, .55).solid(2, U + 2, k, .45);
   } },
   dancers: { at: 'open', make(S, p) { // a crew with a speaker; everyone gets their turn on the floor
     const n = 3 + Math.floor(S.rnd() * 2), E = S.exit(), bx = S.prop('boombox'), L = Array.from({ length: n }, () => S.who()), U = 6 + n * 7, bp = p(-1.9, -.9); bx.key(-1e4, S.hold(L[0], 'r', { up: true, y: -.40, ry: H })).key(.4, S.put(bp, { ry: .5 }), { blend: .5 }); const home = (i) => p(-1.4 + i * (2.8 / (n - 1)), -1.0 - (i % 2) * .3);
     L.forEach((a, i) => { a.enter(i * .7, i ? home(i) : p(-1.6, -.6), { exit: E, off: (i % 3 - 1) * .4 }); if (!i) a.do('h_pick', 1.2, { face: bp }).to(home(0), { line: true }); cycle(a, ['h_clap', 'dance', 'h_clap'], 5 + i * 7, { face: p(0, 0) }); a.to(p(0, .1), { line: true, v: 1.8 }).do('dance', 2.6, { face: p(0, 5) }); if (i % 2 === 0) a.do('h_spin', 2.7, { rate: 1 }).do('h_pick', .5); else a.do('dance', 2.6, { rate: 1.25 }).do('h_bow', null); a.to(home(i), { line: true, v: 1.7 }); cycle(a, ['h_clap', 'dance'], U, { face: p(0, 0) }); });
     L.forEach((a, i) => { a.to(p(-1.1 + i * (2.2 / (n - 1)), .2), { line: true, v: 1.5 }).until(U + 2, 'stand', { face: p(0, 6) }); a.do('dance', 6, { rate: 1.05 }).do('h_bow', null); if (!i) { a.to(p(-1.6, -.5), { line: true }).do('h_pick', 1, { face: bp }); bx.key(a.cur.u - .5, S.hold(a, 'r', { up: true, y: -.40, ry: H })); } a.until(U + 14 + i * .8).leave({ exit: E, off: (i % 3 - 1) * .4 }); });
-    S.crowd(5, 5, U + 7, 3.0, { clips: ['h_clap', 'film', 'look', 'h_clap'] }); S.draw(4, U + 8, 17, { film: .5, share: .55 }).risk('distract', 'show', 4, U + 9, 16, .7).risk('free', 'crowd', 14, U, 8, .15);
+    S.crowd(5, 5, U + 7, 3.0, { clips: ['h_clap', 'film', 'look', 'h_clap', 'laugh'] }); S.cheer(13, 12).cheer(U + 7.6, 16).draw(4, U + 8, 17, { film: .5, share: .55 }).risk('distract', 'show', 4, U + 9, 16, .7).risk('free', 'crowd', 14, U, 8, .15);
   } },
   statue: { at: 'nook', make(S, p) { // holds still until someone leans in
     const a = S.who(), box = S.prop('crate'), hat = S.prop('hat'), U = S.R(44, 58), pt = p(0, 0), hp = p(.1, .95), t = S.who(), u = S.R(16, 24), f = S.who(); a.enter(0, p(0, .36)).do('h_pick', 1.3, { face: pt }); box.key(-1e4, S.hold(a, 'r', { up: true, y: -.30 })).key(.5, S.put(pt), { blend: .5 }); hat.key(-1e4, S.hold(a, 'head', { y: .195, z: .005 })).key(1.7, S.put(hp, { rx: PI, y: .118 }), { blend: .6 }); a.to(pt, { line: true, dy1: .292, v: .7 }).until(u, 'h_statue', { face: p(0, 5), dy: .292, fade: .8 }).do('h_wave', 1.3, { dy: .292, face: p(.3, 4), fade: .15 }).until(U, 'h_statue', { dy: .292, fade: 1.2 }).do('h_bow', null, { dy: .292 }).to(p(0, .40), { line: true, dy0: .292, v: .8 }).do('h_pick', 1.5, { face: hp }); hat.key(a.cur.u - .9, S.hold(a, 'head', { y: .195, z: .005 })); a.do('h_pick', 1, { face: pt }); box.key(a.cur.u - .5, S.hold(a, 'r', { up: true, y: -.30 })); a.leave();
-    t.enter(u - 4, p(.35, 1.35)).do('look', 1.8, { face: pt }).to(p(.3, .98), { line: true, v: .6 }).until(u + .15, 'look').do('hurt', .8).to(p(.6, 1.9), { line: true, rev: true, v: 1.3 }).do('h_clap', 3, { face: pt }).do('film', 4).leave(); f.enter(u - 3, p(-1, 1.9), { exit: t.from }).do('film', 9, { face: pt }).do('h_clap', 2).leave({ exit: t.from }); S.draw(6, U, 9, { film: .55, share: .35 }).scare(u + .2, 5, { kind: 'watch' }).risk('distract', 'show', 4, U, 8, .35).solid(1, U + 2, pt, .4);
+    t.enter(u - 4, p(.35, 1.35)).do('look', 1.8, { face: pt }).to(p(.3, .98), { line: true, v: .6 }).until(u + .15, 'look').do('hurt', .8).to(p(.6, 1.9), { line: true, rev: true, v: 1.3 }).do('h_clap', 3, { face: pt }).do('film', 4).leave(); f.enter(u - 3, p(-1, 1.9), { exit: t.from }).do('film', 9, { face: pt }).do('h_clap', 2).leave({ exit: t.from }); S.cheer(u + 1.2, 7).draw(6, U, 9, { film: .55, share: .35 }).scare(u + .2, 5, { kind: 'watch' }).risk('distract', 'show', 4, U, 8, .35).solid(1, U + 2, pt, .4);
   } },
   juggler: { at: 'mid', make(S, p) {
     const a = S.who('man'), U = S.R(30, 44), n = 3, drop = S.chance(.5) ? S.R(14, 22) : -1; a.enter(0, p(0, 0)).do('stand', 2, { face: p(0, 5) }).until(U, 'h_juggle').do('h_bow', null).leave(); const R = new THREE.Matrix4(), L = new THREE.Matrix4(), rh = S.hold(a, 'r', { x: .03, z: .02 }), lh = S.hold(a, 'l', { x: -.03, z: .02 }), rest = (i) => S.hold(a, i % 2 ? 'l' : 'r', { x: .03 - (i % 2) * .06, y: i === 2 ? .05 : 0 });
     for (let i = 0; i < n; i++) { const b = S.prop('ball', [PAL.red, PAL.cab, PAL.white][i]), T = 1.5; b.key(-1e4, rest(i)).key(2.2 + i * .25, (u, M) => { if (!rh(u, R) || !lh(u, L)) return false; const q = frac(u / T + i / n) * 2, k = frac(q), up = q < 1; const f = up ? R : L, g = up ? L : R; _v.setFromMatrixPosition(f); _w.setFromMatrixPosition(g); _v.lerp(_w, k); _v.y += .62 * 4 * k * (1 - k); M.compose(_v, _q1.setFromEuler(_e.set(u * 5, i, 0)), _s1.set(1, 1, 1)); return true; }, { blend: .3 }); if (i === 1 && drop > 0) { b.key(drop, S.roll(p(.2, .3), S.yaw + .5, 1.8, drop + .3, 1.8, .036), { blend: .35 }); b.key(drop + 5, rest(1), { blend: .8, arc: .5 }); } b.key(U, rest(i), { blend: .4 }); }
-    if (drop > 0) { const h = S.who(); h.enter(drop + 2.6, p(1.1, 1.9)).do('h_pick', 1.6, { face: a }).do('h_wave', 1.2, { face: a }).do('h_clap', 4).leave(); } S.crowd(3, 4, U, 2.4, { clips: ['look', 'h_clap', 'film'] }); S.draw(3, U, 12).risk('distract', 'show', 3, U, 11, .45);
+    if (drop > 0) { const h = S.who(); h.enter(drop + 2.6, p(1.1, 1.9)).do('h_pick', 1.6, { face: a }).do('h_wave', 1.2, { face: a }).do('h_clap', 4).leave(); } S.crowd(3, 4, U, 2.4, { clips: ['look', 'h_clap', 'film'] }); S.cheer(U + .3, 11); if (drop > 0) S.cheer(drop + 5.4, 8, { share: .5 }); S.draw(3, U, 12).risk('distract', 'show', 3, U, 11, .45);
   } },
   painter: { at: 'mid', make(S, p) { // a likeness in a minute, liked or not
     const a = S.who(), m = S.who(), e = S.prop('easel'), s1 = S.prop('stool'), U = S.R(32, 44), ep = p(0, 0), sp = p(1.35, .35); a.enter(0, p(-.55, .1)).do('h_pick', 1.6, { face: ep }); e.key(-1e4, S.hold(a, 'l', { up: true, y: -.75, rx: -.1, rz: .08 })).key(.6, S.put(ep, { ry: -1.2 }), { blend: .7 }); s1.key(-1e4, S.hold(a, 'r', { up: true, y: -.36 })).key(1.2, S.put(sp, { ry: .3 }), { blend: .7, arc: .3 });
-    m.enter(6, sp).until(U, 'sit', { face: p(-.4, .1), fade: .6 }); a.until(8, 'stand', { face: m }); while (a.cur.u < U - 1) a.do('h_wipe', S.R(3, 5), { face: ep, rate: .55 }).do('stand', S.R(1.2, 2), { face: sp }); a.until(U, 'stand', { face: sp }); m.to(p(-.3, .75), { line: true }).do('look', 2.4, { face: ep }); if (S.chance(.6)) { m.do('h_clap', 1.8, { face: a }).do('film', 2.6, { face: ep }).leave(); a.do('h_bow', null, { face: m }); } else { m.do('argue', 3.2, { face: a }).leave({ v: 1.7 }); a.do('argue', 3, { face: m }).do('h_wring', 2); }
+    m.enter(6, sp).until(U, 'h_seat', { face: p(-.4, .1), fade: .6 }); a.until(8, 'stand', { face: m }); while (a.cur.u < U - 1) a.do('h_wipe', S.R(3, 5), { face: ep, rate: .55 }).do('stand', S.R(1.2, 2), { face: sp }); a.until(U, 'stand', { face: sp }); m.to(p(-.3, .75), { line: true }).do('look', 2.4, { face: ep }); if (S.chance(.6)) { m.do('h_clap', 1.8, { face: a }).do('film', 2.6, { face: ep }).leave(); a.do('h_bow', null, { face: m }); } else { m.do('argue', 3.2, { face: a }).leave({ v: 1.7 }); a.do('argue', 3, { face: m }).do('h_wring', 2); }
     a.do('h_pick', 1.6, { face: ep }); e.key(a.cur.u - .9, S.hold(a, 'l', { up: true, y: -.75, rx: -.1, rz: .08 })); s1.key(a.cur.u - .5, S.hold(a, 'r', { up: true, y: -.36 }), { arc: .3 }); a.leave(); S.crowd(2, 10, U, 2.3, { arc: 1.4 }); S.draw(8, U, 8, { film: .15, share: .25 }).risk('distract', 'show', 6, U, 7, .25).solid(1, U + 4, ep, .4);
   } },
-  filming: { at: 'open', make(S, p) { // lights up, quiet, the same twelve seconds three times over
+  filming: { at: 'open', exact: 1, make(S, p) { // lights up, quiet, the same twelve seconds three times over
     const E = S.exit(), F = S.exit({ not: E }), U = 44, op = S.who(), bo = S.who('man'), di = S.who(), A = S.who('man'), B = S.who('woman'), x = -1.2; for (const [k, x, z, ry, s] of [['lamp', 2.3, .9, -1.94, 1], ['lamp', -2.6, 1.4, 2.06, .92], ['camera', .1, 2.2, PI, 1]]) S.solid(-1e4, 1e4, p(x, z), .42, S.dress(k, S.put(p(x, z), { ry }), { until: U + 8, s }));
     op.enter(-4, p(.1, 2.75), { exit: E }).until(U + 4, 'stand', { face: p(0, 0) }).leave({ back: true }); bo.enter(-3, p(-1.9, .1), { exit: E }); const bm = S.prop('boom'); bm.key(-1e4, S.hold(bo, 'r', { up: true, y: .06, ry: -.2 })); bo.until(U + 2, 'h_sign', { face: p(-.1, -.3) }).leave({ back: true, clip: 'h_sign_walk' }); di.enter(-2, p(1.2, 2.5), { exit: E });
     A.enter(0, p(x, -.4), { exit: E }); B.enter(1, p(2.2, -.9), { exit: E }); for (let k = 0; k < 3; k++) { const u = 5 + k * 13; di.until(u - 1, 'argue', { face: p(0, 0) }).do('point', 1.2).until(u + 8.5, 'look', { face: p(0, 0) }).do('h_wave', 1.2); A.until(u, 'stand', { face: p(-4, -.4) }).do('phone', 2.4).do('stand', 1.4, { face: B }).do('argue', 3, { face: p(.2, -.4) }).do(k === 2 ? 'h_hug' : 'stand', 1.6, { face: p(.2, -.4) }).until(u + 9, 'stand'); B.until(u + 1.2, 'stand', { face: p(0, -.5) }).to(p(-.55 - .02, -.42), { line: true, v: 1.5 }).do('argue', 2.6, { face: p(x, -.4) }).do(k === 2 ? 'h_hug' : 'point', 1.8, { face: p(x, -.4) }).until(u + 9.2, 'stand'); if (k < 2) B.to(p(2.2, -.9), { line: true }).do('stand', .3, { face: p(0, -.5) }); }
@@ -666,11 +823,11 @@ const PLAY = {
   } },
   preacher: { at: 'nook', make(S, p) {
     const a = S.who('man'), h = S.who(), U = S.R(34, 48), box = S.prop('crate'), mg = S.prop('mega'), pt = p(0, 0); a.enter(0, p(0, .38)).do('h_pick', 1.1, { face: pt }); box.key(-1e4, S.hold(a, 'l', { up: true, y: -.30 })).key(.4, S.put(pt), { blend: .5 }); mg.key(-1e4, S.hold(a, 'r', { up: true, y: -.05, rx: 1.2 })); a.to(pt, { line: true, dy1: .292, v: .7 }); let k = 0; while (a.cur.u < U) { const l = k++ % 2 === 0; mg.key(a.cur.u, l ? S.hold(a, 'head', { y: .04, z: .15 }) : S.hold(a, 'r', { up: true, y: -.03, rx: .9 }), { blend: .45 }); a.do(l ? 'h_loud' : 'h_preach', S.R(4, 7), { face: p(S.R(-3, 3), 5), dy: .292 }); }
-    const u = S.R(14, 22); h.enter(u, p(.8, 1.5)).do('argue', 3.4, { face: pt }).do('point', 1.6).do('argue', 3).do('h_wave', 1.2).leave({ v: 1.7 }); mg.key(a.cur.u, S.hold(a, 'r', { up: true, y: -.05, rx: 1.2 })); a.to(p(0, .4), { line: true, dy0: .292, v: .8 }).do('h_pick', 1, { face: pt }); box.key(a.cur.u - .5, S.hold(a, 'l', { up: true, y: -.30 })); a.leave(); S.draw(5, U, 10, { film: .25, share: .25 }).risk('distract', 'show', 3, U, 10, .3).solid(1, U + 1, pt, .4);
+    const u = S.R(14, 22); if (S.chance(.55)) h.enter(u, p(.8, 1.5)).do('argue', 3.4, { face: pt }).do('point', 1.6).do('argue', 3).do('h_wave', 1.2).leave({ v: 1.7 }); else h.enter(u, p(.7, 1.6), { v: 1.1 }).do('look', 5, { face: pt }).do('foldArms', 3, { face: pt }).do(S.one(['h_clap', 'shrug', 'laugh']), 2.2, { face: pt }).leave(); mg.key(a.cur.u, S.hold(a, 'r', { up: true, y: -.05, rx: 1.2 })); a.to(p(0, .4), { line: true, dy0: .292, v: .8 }).do('h_pick', 1, { face: pt }); box.key(a.cur.u - .5, S.hold(a, 'l', { up: true, y: -.30 })); a.leave(); S.draw(5, U, 10, { film: .25, share: .25 }).risk('distract', 'show', 3, U, 10, .3).solid(1, U + 1, pt, .4);
   } },
   flashmob: { at: 'open', make(S, p) { // strangers, until the same beat reaches all of them
-    const n = 8, L = Array.from({ length: n }, () => S.who()), g = (i) => p(-1.95 + (i % 4) * 1.3, i < 4 ? .55 : -.75), U = 9; L.forEach((a, i) => { a.enter(S.R(0, 6), g(i)); a.until(U + i * .55, S.one(['phone', 'look', 'stand']), { face: S.R(0, 6) }); a.beat = .3; a.do('dance', 30 - i * .55 - 9, { face: p(g(i)[0] * 0 + (-1.95 + (i % 4) * 1.3), 9), rate: 1 }).do('h_clap', 3, { rate: 1 }).do('dance', 8, { rate: 1 }).do('h_bow', null); a.do(S.one(['phone', 'stand']), S.R(.5, 2)).leave(); });
-    S.crowd(3, 12, 40, 3.7, { clips: ['film', 'h_clap', 'look'] }); S.draw(10, 42, 19, { film: .6, share: .6 }).risk('distract', 'show', U, 42, 18, .8);
+    const n = 8, L = Array.from({ length: n }, () => S.who()), g = (i) => p(-1.95 + (i % 4) * 1.3, i < 4 ? .55 : -.75), U = 9; L.forEach((a, i) => { a.enter(S.R(0, 6), g(i)); a.until(U + i * .55, S.one(['phone', 'look', 'stand']), { face: S.R(0, 6) }); a.beat = .3; a.do('dance', 30 - i * .55 - 9, { face: p(-1.95 + (i % 4) * 1.3, 9), rate: 1 }).do('h_clap', 3, { rate: 1 }).do('dance', 8, { rate: 1 }).do('h_bow', null); a.do(S.one(['phone', 'stand']), S.R(.5, 2)).leave(); });
+    S.crowd(3, 12, 40, 3.7, { clips: ['film', 'h_clap', 'look'] }); S.cheer(38.5, 18).draw(10, 42, 19, { film: .6, share: .6 }).risk('distract', 'show', U, 42, 18, .8);
   } },
   band: { at: 'mid', make(S, p) { // brass and a big drum, straight through the middle of the day
     const d = S.one([-1, 1]), A = S.exit({ min: 22, dir: -d, far: true }), B = S.exit({ min: 22, dir: d, far: true, not: A }), v = 1.12, L = [['mega', -.0], ['trumpet', .45], ['trumpet', -.45], ['bassdrum', 0], ['trumpet', .45], ['trumpet', -.45]]; L.forEach(([k, off], i) => { const a = S.who(), dr = k === 'bassdrum', clip = dr ? 'h_bass_walk' : i ? 'h_horn_walk' : 'h_sign_walk'; a.v = v; a.pass(i * 1.15, p(0, 1.0), A, B, { off, clip, v }); if (dr) { S.prop('bassdrum').key(-1e4, S.hold(a, 'chest', { y: -.10, z: .40 })); for (const h of ['r', 'l']) S.prop('beater').key(-1e4, S.hold(a, h, { rx: -.3 })); } else if (i) S.prop('trumpet').key(-1e4, S.hold(a, 'head', { y: .035, z: .115 })); else S.prop('placard', PAL.cab).key(-1e4, S.hold(a, 'r', { up: true })); });
@@ -686,7 +843,7 @@ const PLAY = {
   proposal: { at: 'steps', make(S) { // on the red steps, with the whole square watching
     const x = S.x, z = S.z, y = S.chance(.72), a = S.who('man'), b = S.who('woman'), E = S.exit({ max: 60 }), foot = [x, TKTS.zFront + 1], fb = [x + .5, foot[1]], fa = [x - .5, foot[1]], L = [x + .42, z], K = [x - .42, z], f = S.who(); b.enter(-14, fb, { exit: E, off: .4 }).to(L, { line: true, v: .75, at: 0 }).do('look', 5, { face: [x + 5, 160] }); a.enter(-13, fa, { exit: E, off: -.4 }).to(K, { line: true, v: .75, at: .4 }).do('look', 3.2, { face: [x + 5, 160] }).do('stand', 1.2, { face: b });
     S.prop('ringbox').key(5.4, S.hold(a, 'r', { up: true, y: .05, z: .02 }), { blend: 0 }).hide(y ? 13.6 : 14); a.do('h_kneel', y ? 7.6 : 8.6, { face: b, fade: .8 }); b.do('stand', 2.8, { face: a, fade: .5 }).do('h_wring', 2.4, { face: a }); f.enter(-6, [x - .6, foot[1] + .8]).until(3, 'phone').do('film', 14, { face: [x, z] });
-    if (y) { b.do('h_clap', 1.6, { rate: 1.6 }).do('stand', .8); a.do('stand', .6, { fade: .8 }).to([x + .06, z], { line: true, v: .8 }).do('h_hug', 5, { face: b }); b.do('h_hug', 5.4, { face: a }).do('h_wave', 2, { face: [x, z + 20] }); a.do('h_wave', 2.2, { face: [x, z + 20] }); const U = 23; a.until(U).to([x - .4, foot[1]], { line: true, v: .75 }).leave({ exit: E, off: -.4 }); b.until(U).to([x + .4, foot[1]], { line: true, v: .75 }).leave({ exit: E, off: .4 }); f.do('h_clap', 4).leave(); S.scare(14.2, 24, { kind: 'watch', share: .7 }); }
+    if (y) { b.do('h_clap', 1.6, { rate: 1.6 }).do('stand', .8); a.do('stand', .6, { fade: .8 }).to([x + .06, z], { line: true, v: .8 }).do('h_hug', 5, { face: b }); b.do('h_hug', 5.4, { face: a }).do('h_wave', 2, { face: [x, z + 20] }); a.do('h_wave', 2.2, { face: [x, z + 20] }); const U = 23; a.until(U).to([x - .4, foot[1]], { line: true, v: .75 }).leave({ exit: E, off: -.4 }); b.until(U).to([x + .4, foot[1]], { line: true, v: .75 }).leave({ exit: E, off: .4 }); f.do('h_clap', 4).leave(); S.cheer(14.2, 24); }
     else { b.do('argue', 1.8).do('h_wring', 1.6).to(foot, { line: true, v: 1.1 }).leave({ exit: E, v: 1.7 }); a.do('stand', 2.4, { follow: b, fade: .9 }).do('sit', 13, { face: [x + 3, 160], fade: .7 }).do('stand', 1).to(foot, { line: true, v: .7 }).leave({ v: 1.0 }); f.do('h_wring', 2.4).leave({ v: 1.5 }); }
     const c = S.who(), g = S.who(); c.enter(2, [x + 1.6, foot[1] + .6]).do('look', 5, { face: [x, z] }).do(y ? 'h_clap' : 'look', 9).leave(); g.enter(3, [x - 1.8, foot[1] + .5]).do('film', 13, { face: [x, z] }).leave(); S.draw(5, 16, 22, { film: .6, share: .5 }).risk('distract', 'show', 4, 20, 22, .6);
   } },
@@ -698,7 +855,7 @@ const PLAY = {
     const a = S.who(), b = S.who(), E = S.exit({ dir: -1 }), F = S.exit({ dir: 1, not: E }), c = S.prop('trolleybag', S.one(TINTS), .82), d = S.prop('duffel'); a.enter(-3, p(-3.4, .2), { exit: E }).until(-.4, 'look', { face: p(5, 0) }).do('h_wave', 1.5, { face: p(4, 0) }).to(p(-.24, 0), { run: true, v: 3 }); b.enter(-2.2, p(3.4, .1), { exit: F }).until(.3, 'phone').do('h_wave', .9, { face: p(-4, 0) }).to(p(.24, 0), { run: true, v: 3 }); const q = Math.max(a.cur.u, b.cur.u); c.key(-1e4, S.tow(a)).key(1.2, S.put(p(-3.2, .5)), { blend: .4 }); d.key(-1e4, S.hold(b, 'r', { up: true, y: -.40 })).key(1.3, S.put(p(3.1, .3)), { blend: .4 });
     for (const x of [a, b]) x.until(q, 'stand').do('h_hug', 5.5, { face: x === a ? b : a }).do('stand', 1.4).do('argue', 3.4, { rate: .8 }).do('h_clap', 1.4); const V = Math.max(a.cur.u, b.cur.u); a.until(V).to(p(-3.05, .1), {}).do('h_pick', .9, { face: p(-3.2, .5) }); c.key(a.cur.u - .3, S.tow(a)); b.until(V).to(p(2.95, -.1), {}).do('h_pick', .9); d.key(b.cur.u - .3, S.hold(b, 'r', { up: true, y: -.40 })); const G = S.one([E, F]); a.leave({ exit: G, off: .35 }); b.leave({ exit: G, off: -.35 }); S.draw(1, 9, 9, { film: .2, share: .35 }).risk('distract', 'show', 1, 12, 8, .25);
   } },
-  breakup: { at: 'mid', make(S, p) { // flowers were not enough
+  breakup: { at: 'mid', row: 1, make(S, p) { // flowers were not enough
     const a = S.who('man'), b = S.who('woman'), fl = S.prop('bouquet'), sad = S.chance(.7); a.enter(0, p(-.45, 0)).do('look', 5, { face: p(4, 5) }); fl.key(-1e4, S.hold(a, 'r', { up: true, y: .02, z: .05, rx: .35 })); b.enter(5, p(.45, 0), { not: a.from }).do('argue', 4, { face: a }); a.do('stand', 1.4, { face: b }).do('h_wring', 3.2, { face: b }); b.do('point', 1.6); fl.key(8.2, S.hold(b, 'r', { up: true, y: .02, z: .05, rx: .35 }), { blend: .3 }); b.do('argue', 1.6); const u = b.cur.u; b.do('h_shove', .75, { face: a }); fl.key(u + .3, S.put(p(-1.3, .8), { rz: H, y: .06 }), { blend: .55, arc: .7, spin: 1 }); a.until(u + .3, 'argue', { face: b }).do('hurt', .7);
     if (sad) { b.leave({ v: 1.75, back: true }); a.do('point', 1.4, { follow: b }).do('stand', 3.4, { follow: b }).to(p(-1.1, .5), { line: true }).do('h_pick', 2.2, { face: p(-1.3, .8) }); fl.key(a.cur.u - .9, S.hold(a, 'r', { rx: .4 })); a.do('stand', 2).leave({ v: .95 }); } else { b.to(p(1.9, 1), { v: 1.6 }).do('h_wring', 3); a.do('stand', 1).to(p(1.3, .8), {}).do('h_hug', 5.5, { face: b }); b.do('stand', .5, { face: a }).until(a.cur.u, 'h_hug', { face: a }); const E = S.exit(); a.leave({ exit: E, off: .35 }); b.leave({ exit: E, off: -.35 }); } S.draw(6, 14, 9, { film: .3 }).risk('distract', 'row', 6, 14, 9, .35);
   } },
@@ -713,9 +870,9 @@ const PLAY = {
     a.do('h_pick', 2.4, { face: bp }); h.enter(5.4, [F[1][1][0] + .3, F[1][1][1] - .25]).do('h_pick', 2, { face: F[1][1] }); F.forEach(([b, q], i) => { const x = i % 2 ? h : a; if (i > 1) x.to([q[0] - .22, q[1] - .3], { line: true, v: .9 }).do('h_pick', 1.3, { face: q }); b.key(x.cur.u - .7, S.hold(x, i % 4 < 2 ? 'r' : 'l'), { blend: .3 }).hide(x.cur.u + .2); }); a.to(p(.1, 0), { line: true }).do('h_pick', 2.4, { face: bp }); h.to(p(.75, .55), { line: true }).do('h_carry', 1.6, { face: a }).until(a.cur.u); bag.key(a.cur.u - .6, S.hold(a, 'chest', { y: -.42, z: .24 }), { blend: .6 }); h.do('h_wave', 1.2).leave(); a.do('h_carry', 1.4, { face: h }).leave({ clip: 'h_carry_walk', v: 1.1 }); S.scare(.6, 5, { kind: 'watch' }).risk('hurt', 'crash', .5, 5, 1.6, .1).risk('distract', 'row', .3, 9, 7, .25);
   } },
   faint: { at: 'mid', make(S, p) {
-    const a = S.who(), h = S.who(), k = S.who(), g = S.who(), up = S.R(17, 24); a.enter(0, p(0, 0), { v: .95, clip: 'h_stagger_walk' }).do('h_wring', 1.6).do('fall', null).until(up, 'dead').do('h_kneel', 5, { fade: 1 }).do('h_pick', 1); h.enter(5.2, p(.55, .35), { run: true, v: 3 }).do('h_kneel', up - 5, { face: p(0, 0), fade: .6 }); k.enter(7, p(-.8, .9)).do('phone', 8, { face: p(0, 0) }).until(up + 5, 'look', { face: p(0, 0) }).leave(); g.enter(8.4, p(1.2, -.8)).do('h_wave', 3, { face: p(0, 6) }).until(up + 3, 'h_wring', { face: p(0, 0) }).leave(); const U = Math.max(a.cur.u, h.cur.u); a.until(U).leave({ exit: h.from, clip: 'h_stagger_walk', v: .85, off: .28 }); h.until(U, 'h_pick').leave({ exit: h.from, v: .86, off: -.32 }); S.scare(3, 9, { kind: 'back', share: .6 }).draw(4, up, 11, { film: .35, share: .5 }).risk('distract', 'row', 3, up + 3, 11, .55);
+    const a = S.who(), h = S.who(), k = S.who(), g = S.who(), up = S.R(17, 24); a.enter(0, p(0, 0), { v: .95, clip: 'h_stagger_walk' }).do('h_wring', 1.6); if (S.chance(.35)) a.until(up, 'sit', { fade: .9 }).do('h_pick', 1.4, { fade: .7 }); else a.do('fall', null).until(up, 'dead').do('h_kneel', 5, { fade: 1 }).do('h_pick', 1); h.enter(5.2, p(.55, .35), { run: true, v: 3 }).do('h_kneel', up - 5, { face: p(0, 0), fade: .6 }); k.enter(7, p(-.8, .9)).do('phone', 8, { face: p(0, 0) }).until(up + 5, 'look', { face: p(0, 0) }).leave(); g.enter(8.4, p(1.2, -.8)).do('h_wave', 3, { face: p(0, 6) }).until(up + 3, 'h_wring', { face: p(0, 0) }).leave(); const U = Math.max(a.cur.u, h.cur.u); a.until(U).leave({ exit: h.from, clip: 'h_stagger_walk', v: .85, off: .28 }); h.until(U, 'h_pick').leave({ exit: h.from, v: .86, off: -.32 }); S.scare(3, 9, { kind: 'back', share: .6 }).draw(4, up, 11, { film: .35, share: .5 }).risk('distract', 'row', 3, up + 3, 11, .55);
   } },
-  spill: { at: 'mid', make(S, p) { // coffee, and whose fault it was
+  spill: { at: 'mid', row: 1, make(S, p) { // coffee, and whose fault it was
     const a = S.who(), b = S.who(), c = S.prop('cup'), hit = S.chance(.4); a.enter(0, p(-.3, 0), { clip: 'h_hold_walk', v: 1.35 }); b.enter(.1, p(.3, .1), { not: a.from, v: 1.6 }); c.key(-1e4, S.hold(a, 'r', { up: true, y: .05 })).key(.1, S.put(p(.1, .8), { rx: H, y: .035 }), { blend: .5, arc: .5, spin: 1 }); a.do('hurt', .7, { face: b }).do('argue', 3.6, { face: b }).do('point', 1.4); b.do('hurt', .7, { face: a }).do('h_wring', 2, { face: a }).do('argue', 3, { face: a }); S.smoke(.15, .3, (o) => { const q = p(.1, .4); o.x = q[0]; o.y = .9; o.z = q[1]; return o; }, { n: 4, life: .5, size: [.05, .28], rise: -.6, drift: .2, col: [.10, .06, .04], a: .8, burst: true });
     if (hit) { a.do('h_shove', .75); b.until(a.cur.u - .5, 'argue').do('hurt', .8).leave({ v: 1.8 }); a.do('argue', 1.6, { follow: b }).leave(); S.risk('hurt', 'fists', 5, 8, 1.4, .25); } else { b.do('h_bow', null); a.do('stand', 1.6).leave(); b.leave(); } S.scare(.4, 6, { kind: 'watch' }).draw(1, 8, 8, { film: .4 }).risk('distract', 'row', 0, 8, 9, .35);
   } },
@@ -727,15 +884,65 @@ const PLAY = {
     const a = S.who('man'), b = S.who(), sit = S.chance(.5); a.enter(0, p(0, 0), { clip: 'h_stagger_walk', v: .8, weave: .45, min: 14 }).do('h_wave', 2.2, { face: p(0, 5) }).do('dance', 5, { rate: .7 }); b.enter(8, p(.75, .2), { v: 1.4 }).do('stand', 1.6, { face: a }); a.do('h_hug', 1.6, { face: b }); b.do('h_shove', .75, { face: a }); a.do('hurt', .7); if (sit) { a.do('sit', 9, { fade: .7 }).do('h_pick', 1.2); b.do('argue', 1.6).do('h_wring', 2).leave(); } else { a.do('fall', null).do('dead', 6).do('h_pick', 1.4); b.do('hurt', .5).do('h_kneel', 5, { face: a }).do('stand', 1).leave(); S.scare(12, 7, { kind: 'back' }); } a.leave({ clip: 'h_stagger_walk', v: .8, weave: .5 }); S.draw(2, 14, 8, { film: .4, share: .3 }).risk('hurt', 'crash', a.start, a.end, .9, .15, { a }).risk('distract', 'row', 1, 16, 8, .3);
   } },
 
+  glove: { at: 'mid', make(S, p) { // one falls without a sound; somebody runs after it
+    const a = S.who(), b = S.who(), A = S.exit({ min: 9 }), B = S.exit({ min: 14, not: A }), g = S.prop('cloth', S.one(TINTS), .62), o = p(.18, .1), q = S.ahead(p(0, 0), B, S.R(6.5, 9)), way = S.one(['back', 'back', 'both', 'late']), lay = S.put(o, { ry: S.R(0, 6) });
+    a.enter(0, p(0, 0), { exit: A, fo: true, v: 1.25, even: true }).to(q, { fi: true, v: 1.25, even: true }); g.key(-1e4, S.hold(a, 'l', { y: .02 })).key(-.15, lay, { blend: .45 }); b.enter(1.6, p(.62, .35), { not: B }).do('look', .7, { face: o }).do('h_pick', 1.2, { face: o }); g.key(b.cur.u - .5, S.hold(b, 'r', { y: .02 })); b.do('h_wave', .9, { face: q });
+    const dx = q[0] - S.x, dz = q[1] - S.z, l = Math.hypot(dx, dz) || 1, near = [q[0] - dx / l * .8, q[1] - dz / l * .8];
+    if (way === 'late') { a.leave({ exit: B, v: 1.5 }); b.to(near, { run: true, v: 3 }).do('look', 2.6, { follow: a }).do('shrug', null).do('look', 2, { face: p(3, 3) }).leave({ v: 1.2 }); return; } // gone round the corner; it goes along in the hand
+    b.to(near, { run: true, v: 2.9 }); const u = Math.max(a.cur.u + .3, b.cur.u); b.until(u, 'h_wave', { face: a }).do('h_give', 1.7, { face: a }); a.until(u - .1, 'checkBag', { fade: .5 }).do('startle', .8, { face: b }).do('stand', 1.4, { face: b }); g.key(u + .85, S.hold(a, 'l', { y: .02 }), { blend: .3 }); a.do(way === 'both' ? 'laugh' : 'waveHi', way === 'both' ? 2.2 : null, { face: b }); b.do(way === 'both' ? 'laugh' : 'waveHi', way === 'both' ? 2.4 : null, { face: a }).leave({ not: B }); a.leave({ exit: B }); S.risk('distract', 'row', 2, u + 2, 5, .12);
+  } },
+  lace: { at: 'nook', make(S, p) { // a small shoe has come undone
+    const m = S.who(), c = S.who(null, S.R(.60, .70)), E = S.exit(), F = S.exit({ not: E, min: 8 }), look = S.chance(.6), v = .95; m.enter(0, p(-.30, 0), { exit: E, off: -.3, v }); c.enter(.25, p(.34, 0), { exit: E, off: .3, v }).do('stand', 1, { face: p(.4, 5) }); m.do('stand', .9, { face: c }).to(p(-.17, .56), { line: true, v: .7 }); const u = m.cur.u + .2; m.do('h_lace', S.R(5, 7.5), { face: p(.34, .02), fade: .7, pin: true }); const z = m.cur.u;
+    if (look) { const s = S.who(); c.do('look', 2, { face: p(5, 3) }).do('h_wave', 2.2, { face: p(2.2, 2.6), pin: true }); s.enter(u + 1.4, p(2.3, 2.7), { v: 1.1 }).do('stand', .5, { face: c }).do(S.one(['waveHi', 'laugh', 'h_bow']), null, { face: c }).leave(); } c.until(z, 'stand', { face: p(.4, 5), pin: true }); m.do('stand', .9, { face: c, fade: .7 }); if (S.chance(.5)) c.do('laugh', 1.8, { face: m }); const w = Math.max(m.cur.u, c.cur.u); m.until(w, 'stand', { face: c }).leave({ exit: F, off: -.3, v }); c.until(w + .2, 'h_clap').leave({ exit: F, off: .3, v });
+  } },
+  papers: { at: 'mid', make(S, p) { // a folder, a gust, and five strangers who suddenly dance
+    const a = S.who(), n = 7, wind = S.yaw + S.R(-1.0, 1.0), pt = p(0, .3), L = [], hands = [a, S.who(), S.who()]; a.enter(0, p(0, 0), { v: 1.35 }).do('startle', .7).do('h_wring', .8, { face: [pt[0] + Math.sin(wind) * 2, pt[1] + Math.cos(wind) * 2] }); hands[1].enter(S.R(1.4, 2.6), p(1.2, 1.3), { not: a.from, v: 1.5 }); hands[2].enter(S.R(3, 5), p(-1.4, 1.1), { v: 1.4 });
+    for (let i = 0; i < n; i++) { const th = wind + S.R(-.55, .55), d = S.R(.8, 3.0), far = i === n - 1 ? 9 : d, q = [pt[0] + Math.sin(th) * far, pt[1] + Math.cos(th) * far], to = MAP.free(q[0], q[1], .12) ? q : [pt[0] + Math.sin(th) * .8, pt[1] + Math.cos(th) * .8], f = S.prop('paper', null, .85), T = 1.6 + far * .55; f.key(-1e4, S.hold(a, 'l', { up: true, y: .04, x: .02 * i * .3, rx: -.4, ry: i * .06 })).key(.1 + i * .07, S.blow(pt, to, .1 + i * .07, T, .7, i * 1.7), { blend: .3 }); if (i < n - 1) L.push([f, to]); } // the last one is never caught
+    L.forEach(([f, q], i) => { const x = hands[i % 3], c = x.cur, dx = q[0] - c.x, dz = q[1] - c.z, l = Math.hypot(dx, dz) || 1; if (l > .45) x.to([q[0] - dx / l * .34, q[1] - dz / l * .34], { v: l > 1.6 ? 2.6 : 1.4, run: l > 1.6 }); if (i === 1) x.do('h_stamp', null, { face: q }); x.do('h_pick', 1.1, { face: q }); f.key(x.cur.u - .5, S.hold(x, 'r', { up: true, y: .04, rx: -.4 }), { blend: .3 }); });
+    const u0 = a.cur.u; let z = u0; for (const [i, x] of [[1, hands[1]], [2, hands[2]]]) { const q = [a.cur.x + (i === 1 ? .62 : -.62), a.cur.z + .30]; x.to(q, {}).until(u0 + .4 + i, 'stand', { face: a }).do('h_give', 1.7, { face: a }); const g = x.cur.u - .85; for (let k = i; k < L.length; k += 3) L[k][0].key(g, S.hold(a, 'l', { up: true, y: .04, rx: -.4, ry: k * .06 }), { blend: .3 }); z = Math.max(z, x.cur.u); x.do(S.one(['waveHi', 'laugh', 'shrug']), null, { face: a }).leave(); } a.until(z, 'stand', { face: hands[1] }).do('h_bow', null, { face: hands[2] }).do('look', 2, { face: [pt[0] + Math.sin(wind) * 8, pt[1] + Math.cos(wind) * 8] }).do('shrug', null).leave({ v: 1.5 });
+    S.scare(.3, 7, { kind: 'watch', share: .6 }).risk('distract', 'row', .3, 10, 7, .25);
+  } },
+  elbow: { at: 'mid', make(S, p) { // the pavement is long today; a stranger offers an arm
+    const a = S.who(), h = S.who(), E = S.exit({ min: 8 }), F = S.exit({ min: 14, not: E }), v = .72, st = S.exit({ not: E }); a.enter(0, p(0, 0), { exit: E, v: .62, clip: 'walkTired' }).do('h_wring', 2.4).do('stand', 2.4, { face: p(2, 5) }).do('stretch', null); h.enter(6.2, p(.72, .30), { exit: st, v: 1.35 }).do('stand', 1.1, { face: a }).do('h_give', 1.7, { face: a }); a.until(9.4, 'stand', { face: h });
+    if (S.chance(.16)) { a.do('shrug', null, { face: h }).do('waveHi', null, { face: h }).leave({ exit: F, v: .7, clip: 'walkTired' }); h.do('laugh', 2, { face: a }).leave({ not: F }); return; } // thank you, no
+    a.do('laugh', 1.8, { face: h }); h.do('talkA', 2.4, { face: a }); const u = Math.max(a.cur.u, h.cur.u); const c = a.cur, W = new Way(S.path([c.x, c.z], F.node)); W.at(.6, _p); const dx = _p.x - c.x, dz = _p.z - c.z, l = Math.hypot(dx, dz) || 1, yaw = Math.atan2(dx, dz); // the slow one goes on the left of the way, the helper on the right
+    h.until(u, 'stand', { face: a }).to([c.x - dz / l * .46, c.z + dx / l * .46], { v: .9 }).do('stand', .8, { face: yaw, pin: true }); a.until(h.cur.u, 'stand', { face: yaw }); a.leave({ exit: F, v, clip: 'h_holdon_walk', even: true }); h.beside(a, .44, { clip: 'h_elbow_walk' });
+  } },
+  sidestep: { at: 'mid', make(S, p) { // both to the left, both to the right, and again
+    const a = S.who(), b = S.who(), E = S.exit({ dir: -1, min: 8 }), F = S.exit({ dir: 1, min: 8, not: E }), n = 2 + Math.floor(S.rnd() * 3), d0 = S.one([-1, 1]); a.enter(0, p(-.52, 0), { exit: E, v: 1.45 }); b.enter(.05, p(.52, 0), { exit: F, v: 1.4 }); let z = 0;
+    const w = (k) => { const q = p(0, k), o = p(0, 0); return [q[0] - o[0], q[1] - o[1]]; }; for (let i = 0; i < n; i++) { const to = (i % 2 ? -1 : 1) * d0 * S.R(.30, .42), go = w(to - z); z = to; a.do('stand', .30 + S.R(0, .1), { face: b, keep: true }).do('walk', .62, { go }); b.until(a.cur.u - .60, 'stand', { face: a, keep: true }).do('walk', .62, { go }); }
+    const u = Math.max(a.cur.u, b.cur.u), kind = S.one(['laugh', 'bow', 'turn']); a.until(u, 'stand', { face: b }); b.until(u, 'stand', { face: a }); if (kind === 'laugh') { a.do('laugh', 2.2, { face: b }); b.do('laugh', 2.6, { face: a }); } else if (kind === 'bow') { a.do('h_bow', null, { face: b }); b.do('h_give', 1.7, { face: a }); } else { a.do('shrug', null, { face: b }); b.do('pointSign', null, { face: a }); }
+    a.leave({ exit: F, off: .5, v: 1.45 }); b.until(b.cur.u + .4, 'stand', { face: a }).leave({ exit: E, off: .5, v: 1.4 }); S.scare(3, 5, { kind: 'watch', share: .3 });
+  } },
+  surprise: { at: 'mid', make(S, p) { // waiting, phone, waiting; and then two hands on the shoulders
+    const a = S.who(), f = S.who(), E = S.exit(), F = S.exit({ min: 9, not: E }), U = S.R(9, 14), wrong = S.chance(.2); a.enter(0, p(0, 0), { exit: E }).do('waitWatch', 3, { face: p(1, 6) }).until(U - 2.6, 'phone').until(U, 'look', { face: p(-2, 7) }); f.enter(U - 2.1, p(.1, -1.35), { v: 1.3 }).do('stand', .35, { face: a, keep: true }).to(p(.02, -.42), { line: true, v: .75, clip: 'walkLight', pin: true }); f.until(U, 'stand', { face: a, pin: true }).do('grab', .7, { face: a }); a.do('startle2', null, { face: p(-2, 7), keep: true });
+    if (wrong) { f.to(p(.05, -.95), { line: true, rev: true, v: 1.2 }).do('h_wring', 2.4, { face: a }).do('h_bow', null, { face: a }).leave({ v: 1.7 }); a.do('look', 1.6, { face: f }).do('laugh', 1.8, { face: f }).until(U + 13, 'phone', { face: p(1, 6) }).leave({ exit: F }); } // not the back it looked like
+    else { f.do('laugh', 1.7, { face: a, pin: true }); a.do('laugh', 1.2, { face: f, pin: true }); const q = Math.max(a.cur.u, f.cur.u); a.until(q, 'stand', { face: f, pin: true }).do('h_hug', 2.8, { face: f }).do('talkB', 3, { face: f }); f.until(q, 'stand', { face: a, pin: true }).do('h_hug', 3, { face: a }).do('talkC', 2.6, { face: a }); const z = Math.max(a.cur.u, f.cur.u); a.until(z, 'stand', { face: f }).leave({ exit: F, off: .35 }); f.until(z, 'stand', { face: a }).leave({ exit: F, off: -.35 }); } S.risk('distract', 'show', U, U + 5, 5, .12);
+  } },
+  snapshots: { at: 'nook', make(S, p) { // one telephone, three heads
+    const L = [0, 1, 2].map(() => S.who()), E = S.exit(), F = S.exit({ not: E }), G = [p(-.52, 0), p(0, -.42), p(.52, .02)], t = S.prop('phone'), h = (a) => S.hold(a, 'r', { x: .014, y: -.012 }); L.forEach((a, i) => a.enter(i * .5, G[i], { exit: E, off: (i - 1) * .42 })); let u = 3.2; L.forEach((a) => a.until(u, 'stand', { face: p(0, .5) })); t.key(2.4, h(L[0]), { blend: 0 });
+    const order = S.one([[0, 1, 2], [0, 2, 1], [0, 1, 0]]); order.forEach((k, i) => { const T = S.R(3.4, 5.2); L.forEach((a, j) => { const f = { face: j === k ? p(0, .5) : L[k] }; if (j === k) a.do('h_hold', T, f); else a.do(S.one(['look', 'laugh', 'listen', 'talkA']), T * .55, f).until(u + T, S.one(['laugh', 'look', 'pointSign']), f); }); u += T; const nx = order[i + 1]; if (nx !== undefined && nx !== k) { L[k].do('h_give', 1.4, { face: L[nx] }); L.forEach((a, j) => { if (j !== k) a.do('stand', 1.4, { face: L[k] }); }); t.key(u + .7, h(L[nx]), { blend: .3 }); u += 1.4; } });
+    t.hide(u + .3); L.forEach((a, i) => a.do(i === 1 ? 'talkD' : 'laugh', 2.2 + i * .3, { face: p(0, 0) })); const z = Math.max(...L.map((a) => a.cur.u)); L.forEach((a, i) => a.until(z + i * .2, 'stand').leave({ exit: F, off: (i - 1) * .55, v: 1.2 }));
+  } },
+  hatchase: { at: 'mid', make(S, p) { // every time the fingers are there, the hat is not
+    const a = S.who('man'), hat = S.prop('hat', null), wind = S.yaw + S.R(-.9, .9), n = 2 + Math.floor(S.rnd() * 2), on = S.hold(a, 'head', { y: .195, z: .005 }), Q = [p(0, .1)], c = S.who(); for (let i = 0; i < n + 1; i++) { const b = Q[i], th = wind + S.R(-.7, .7), d = S.R(1.4, 2.3); let q = [b[0] + Math.sin(th) * d, b[1] + Math.cos(th) * d]; if (!MAP.line(b[0], b[1], q[0], q[1], .30, false)) q = [b[0] - Math.sin(th) * 1.2, b[1] - Math.cos(th) * 1.2]; Q.push(MAP.line(b[0], b[1], q[0], q[1], .30, false) ? q : [b[0] + .25, b[1] + .2]); }
+    a.enter(0, p(0, 0), { v: 1.3 }).do('startle', .6); hat.key(-1e4, on).key(.15, S.blow(Q[0], Q[1], .15, 1.7, 1.1, 1, 0), { blend: .2 }); const reach = (q) => { const x = a.cur, dx = q[0] - x.x, dz = q[1] - x.z, l = Math.hypot(dx, dz) || 1; return [q[0] - dx / l * .42, q[1] - dz / l * .42]; };
+    for (let i = 1; i <= n; i++) { a.to(reach(Q[i]), { run: true, v: 2.8 }).do('h_pick', .75, { face: Q[i] }); hat.key(a.cur.u - .3, S.blow(Q[i], Q[i + 1], a.cur.u - .3, 1.3, .35, i * 2, 0), { blend: 0 }); }
+    const e = Q[n + 1], u = a.cur.u; if (S.chance(.65)) { c.enter(u + 1.1, [e[0] + .40, e[1] + .10], { v: 1.4 }).do('h_stamp', null, { face: e }).do('h_pick', 1.1, { face: e }); hat.key(c.cur.u - .45, S.hold(c, 'r', { up: true, y: -.05 })); a.do('look', .6, { face: e }).to([e[0] - .45, e[1] + .05], {}); const g = Math.max(a.cur.u, c.cur.u) + .2; a.until(g, 'h_wring', { face: c }); c.until(g, 'stand', { face: a }).do('h_give', 1.7, { face: a }).do('laugh', 1.8, { face: a }).leave(); hat.key(g + .85, S.hold(a, 'r', { up: true, y: -.05 }), { blend: .3 }); a.do('stand', 1.6, { face: c }).do('h_bow', null, { face: c }); hat.key(a.cur.u - .3, on, { blend: .4 }); a.leave({ v: 1.4 }); } // a stranger's foot is quicker
+    else { a.to(reach(e), { run: true, v: 3.3 }).do('h_stamp', null, { face: e }).do('h_pick', 1.2, { face: e }); hat.key(a.cur.u - .4, S.hold(a, 'r', { up: true, y: -.05 })); a.do('look2', 1.4); hat.key(a.cur.u - .3, on, { blend: .4 }); a.do('look', 1.4, { face: p(2, 6) }).leave({ v: 1.3 }); c.enter(4, p(1.6, 1.5)).do('look', 4, { follow: a }).do('laugh', 2.4, { follow: a }).leave(); }
+    S.scare(.4, 8, { kind: 'watch', share: .6 }).draw(2, u + 3, 8, { film: .3, share: .3, a }).risk('distract', 'show', 0, u + 3, 8, .3);
+  } },
+
   // ------------------------------------------------ work going wrong
-  cab: { at: 'kerb', make(S, p) { // one free light, two arms up
-    const a = S.who(), b = S.who(), win = S.one([0, 1]); a.enter(0, p(-.6, .35)).do('h_wave', 4, { face: p(-.6, -6) }).do('look', 2.4, { face: p(-7, -6) }).do('h_wave', 3, { face: p(-3, -6) }); b.enter(6.4, p(.55, .3), { v: 1.8, not: a.from }).do('h_wave', 2.8, { face: p(2, -6) }); a.do('argue', 3.2, { face: b }).do('point', 1.6, { face: p(-.2, -5) }); b.do('argue', 5.4, { face: a }); if (S.chance(.5)) { a.do('h_shove', .75, { face: b }); b.until(a.cur.u - .5, 'argue').do('hurt', .8); } const [w, l] = win ? [a, b] : [b, a]; w.do('h_wave', 5, { face: p(0, -6) }).do('look', 1.4).leave({ v: 1.5 }); l.do('point', 1.6, { face: w }).do('h_wring', 1.4).leave({ v: 1.8 }); S.draw(8, 17, 8, { film: .3 }).risk('distract', 'row', 8, 17, 9, .35).risk('hurt', 'fists', 12, 15, 1.2, .15);
+  cab: { at: 'kerb', row: 1, make(S, p) { // one free light, two arms up
+    const a = S.who(), b = S.who(), win = S.one([0, 1]); a.enter(0, p(-.6, .35)).do('hail', null, { face: p(-.6, -6) }).until(4, 'stand').do('look', 2.4, { face: p(-7, -6) }).do('hail2', null, { face: p(-3, -6) }).until(9.4, 'look'); b.enter(6.4, p(.55, .3), { v: 1.8, not: a.from }).do('hail', 2.8, { face: p(2, -6) }); a.do('argue', 3.2, { face: b }).do('point', 1.6, { face: p(-.2, -5) }); b.do('argue', 5.4, { face: a }); if (S.chance(.28)) { const q = Math.max(a.cur.u, b.cur.u); a.until(q, 'stand', { face: b }).do('shrug', null, { face: b }).do('laugh', 2.4, { face: b }).do('hail', null, { face: p(-3, -6) }); b.until(q + 1, 'foldArms', { face: a }).do('laugh', 2.6, { face: a }).do('talkA', 2.6, { face: a }); const E = S.exit(), z = Math.max(a.cur.u, b.cur.u); a.until(z, 'look').leave({ exit: E, off: -.35 }); b.until(z, 'look').leave({ exit: E, off: .35 }); }
+    else { if (S.chance(.5)) { a.do('h_shove', .75, { face: b }); b.until(a.cur.u - .5, 'argue').do('hurt', .8); } const [w, l] = win ? [a, b] : [b, a]; w.do('hail2', null, { face: p(0, -6) }).do('h_wave', 2.6, { face: p(0, -6) }).do('look', 1.4).leave({ v: 1.5 }); l.do('point', 1.6, { face: w }).do('h_wring', 1.4).leave({ v: 1.8 }); } S.draw(8, 17, 8, { film: .3 }).risk('distract', 'row', 8, 17, 9, .35).risk('hurt', 'fists', 12, 15, 1.2, .15);
   } },
   breakdown: { at: 'road', make(S) { // bonnet hot, driver hotter, two strangers and a push
     const c = S.car(S.one(['sedan', 'sedan2', 'taxi']), [[-1e4, S.site.run], [-9, 0, 8.8], [34, S.site.run, 14]]), d = S.outOfCar('man', 1.2, .35, 1, 1.75), h = S.who('man'), g = S.who('man'); d.calm = true; S.carDoor(c, 0, 1, .6, 3.4); S.carDoor(c, 0, 1, 29.5, 33); const src = (o) => { const q = S.by(1.9, 0); o.x = q[0] + S.site.dir * -c.car.pos(o.u); o.y = 1.05; o.z = q[1]; return o; }; S.smoke(-6, 26, src, { n: 12, life: 4.2, size: [.22, 1.15], rise: 2.9, col: [.34, .36, .44], a: .55 });
     d.to(S.by(3.0, .9), {}).do('h_wring', 3, { face: S.by(1.6, 0) }).do('argue', 2.4).do('phone', 7, { face: S.by(9, 4) }); h.enter(13, S.by(3.1, -.5)).do('look', 3, { face: S.by(1.6, 0) }).do('point', 1.6).do('argue', 2, { face: d }); g.enter(17, S.by(3.0, .3)).until(20, 'look', { face: S.by(1.6, 0) }); const U = 33.4; h.to(S.by(3.15, -.55), {}).until(U, 'h_carry', { face: S.by(0, -.55) }); g.to(S.by(3.15, .45), { line: true }).until(U, 'h_carry', { face: S.by(0, .45) }); d.until(28, 'argue', { face: h }); S.intoCar(d, .35, 1); h.to(S.by(-1.0, -.55), { line: true, clip: 'h_push_walk', v: .85 }).do('h_wave', 2, { face: S.by(-9, 0) }).leave(); g.to(S.by(-1.0, .45), { line: true, clip: 'h_push_walk', v: .85 }).do('h_clap', 1.6, { face: h }).leave(); S.last = 50; c.until = 50; S.draw(0, 24, 13, { film: .35, share: .35, pt: S.by(3, 0) }).risk('hurt', 'fire', 2, 14, 1.9, .15, { pt: S.by(2.2, 0) }).risk('distract', 'row', 0, 28, 13, .4, { pt: S.by(3, 0) }).risk('hurt', 'crash', -8, 0, 2.2, .3, { pt: S.by(3, 0) });
   } },
-  cartfire: { at: 'cart', make(S, p) { // too much oil, one tall flame
+  cartfire: { at: 'cart', row: 1, make(S, p) { // too much oil, one tall flame
     const ck = S.who('man'), a = S.who(), b = S.who(), src = p(-.55, .25), F = (o) => { o.x = src[0]; o.y = CURB + 1.32; o.z = src[1]; return o; }; ck.enter(-4, p(.95, 1.15)).until(6, 'stand', { face: p(-.5, .2) }); a.enter(-1, p(-.7, 1.75)).until(6.1, 'look', { face: src }); b.enter(1.4, p(.1, 1.9), { exit: a.from }).until(6.2, 'phone', { face: p(0, 5) }); S.smoke(3, 7, F, { n: 6, life: 2.4, size: [.10, .55], rise: 1.9, a: .4 }).smoke(6, 8.6, F, { n: 9, life: .75, size: [.30, .12], rise: 1.7, drift: .2, col: [2.7, 1.05, .22], a: .85 }).smoke(6.4, 17, F, { n: 14, life: 3.6, size: [.25, 1.5], rise: 3.4, col: [.13, .14, .18], a: .6 });
     ck.do('hurt', .7).to(p(1.6, 2.2), { run: true, v: 3 }).do('h_wring', 1.4, { face: src }).to(p(.4, 1.3), {}).do('h_shove', .75, { face: src }).do('h_shove', .75).do('h_preach', 3.4, { rate: 1.6 }).do('h_wring', 3).until(24, 'stand').leave(); a.do('hurt', .5).to(p(-1.9, 3.4), { run: true, v: 3.2 }).do('film', 6, { face: src }).leave(); b.do('cower', 1).to(p(1.1, 3.5), { run: true, v: 3 }).do('point', 2, { face: src }).do('h_clap', 3).leave(); S.scare(6.2, 8, { kind: 'flee', share: .7, pt: src }).scare(7.6, 15, { kind: 'watch', pt: src, share: .7 }).draw(9, 18, 14, { film: .7, pt: src }).risk('hurt', 'fire', 5.9, 9.4, 2.4, .7, { pt: src }).risk('distract', 'scare', 5.8, 17, 15, .6, { pt: src });
   } },
@@ -771,17 +978,17 @@ const PLAY = {
   dogs: { at: 'mid', make(S, p) { // five leads, one lamp post worth of trouble
     const a = S.who(), n = 4, E = S.exit(), F = S.exit({ not: E, min: 14 }), o = S.who(), tang = S.chance(.7); a.v = 1.1; a.enter(0, p(0, 0), { exit: E, v: 1.1 }); if (tang) { o.enter(-.3, p(.7, .85), { not: E, v: 1.5 }).do('hurt', .7, { face: a }).do('h_wring', 1.5, { face: a }).do('h_pick', 3.4, { face: p(.2, .3) }).do('h_wave', 1.2, { face: a }).leave(); a.do('hurt', .7).do('argue', 2.4, { face: o }).do('h_pick', 2.6, { face: p(.3, .4) }).do('h_wring', 1); S.risk('hurt', 'crash', -.2, 7, 1.7, .15); } else { o.enter(1, p(.8, .9)).do('h_kneel', 5, { face: p(.3, .3) }).do('h_wave', 1).leave(); a.do('stand', 5.4, { face: o }).do('h_wave', 1); } a.leave({ exit: F, v: 1.1 }); for (let i = 0; i < n; i++) S.dog(a, [-.75, -.45, .35, .15][i], [-.42, .38, -.62, .60][i], S.one(COATS), S.R(.62, 1.12), i % 2 ? 'r' : 'l'); S.scare(0, 6, { kind: 'watch', share: .4 }).risk('distract', 'show', -5, 9, 7, .3, { a });
   } },
-  skater: { at: 'mid', make(S, p) { // through the gaps, and sometimes not
+  skater: { at: 'mid', row: 1, make(S, p) { // through the gaps, and sometimes not
     const a = S.who(), d = S.one([-1, 1]), A = S.exit({ min: 22, dir: -d, far: true }), B = S.exit({ min: 22, dir: d, far: true, not: A }), b = S.prop('board'), crash = S.chance(.45), o = { v: 4.3, clip: 'h_skate', glide: 3.4, weave: .55 }, ride = (u, M) => { if (a.o.hide) return false; const y = a.o; M.compose(_v.set(y.x, y.y - .11, y.z), _q1.setFromEuler(_e.set(0, y.yaw, Math.sin(u * 1.7) * .06)), _s1.set(1, 1, 1)); return true; }; if (crash) a.enter(0, p(0, .6), { exit: A, ...o, dy1: .11, dy0: .11 }); else a.pass(0, p(0, .6), A, B, { ...o, dy0: .11, dy1: .11 }); b.key(-1e4, ride);
     if (crash) { const f = p(d > 0 ? .9 : -.9, .7), v = S.who(); v.enter(.1, f, { v: 1.4 }).do('hurt', .8, { face: a }).do('argue', 4, { face: a }).leave({ v: 1.6 }); a.do('hurt', .5).do('fall', null).do('dead', 2).do('h_pick', 1.4, { face: v }); const th = Math.atan2(B.x - S.x, B.z - S.z), q = p(0, .6), e = [q[0] + Math.sin(th) * 4.2, q[1] + Math.cos(th) * 4.2]; b.key(.1, (u, M) => { const k = 1 - (1 - clamp((u - .1) / 2.4)) ** 2, x = lerp(q[0], e[0], k), z = lerp(q[1], e[1], k); M.compose(_v.set(x, footY(x, z), z), _q1.setFromEuler(_e.set(0, th + .5 * k, 0)), _s1.set(1, 1, 1)); return true; }, { blend: .15 }); a.do('h_wave', 1, { face: v }).to([e[0] - .3, e[1] - .2], {}).do('h_pick', 1, { face: e }); b.key(a.cur.u - .5, S.hold(a, 'r', { up: true, x: -.06, y: -.12, rz: H, ry: 0 }), { blend: .4 }); a.leave({ v: 1.6 }); S.scare(.3, 8, { kind: 'watch' }).risk('hurt', 'crash', -1, 1, 1.7, .5); }
     for (let u = -8; u < 8; u += 2.2) S.beats.push({ u, a, pt: null, r: 3.2, share: .7, kind: 'back', film: 0 }); S.risk('hurt', 'crash', a.start, crash ? 0 : a.end, 1.0, .45, { a }).risk('distract', 'show', -4, 5, 9, .3, { a });
   } },
   joggers: { at: 'mid', make(S, p) { // a pack of them, in step, elbows in
-    const d = S.one([-1, 1]), A = S.exit({ min: 18, dir: -d, far: true }), B = S.exit({ min: 18, dir: d, far: true, not: A }), v = 3.0; for (let i = 0; i < 5; i++) { const a = S.who(), off = [.4, -.4, 0][i % 3]; a.pass(i * .62, p(0, .6), A, B, { run: true, v, off }); } const a = S.cast[0]; for (let u = -10; u < 12; u += 3) S.beats.push({ u, a, pt: null, r: 4, share: .6, kind: 'back', film: 0 }); S.risk('hurt', 'crash', a.start, a.end, 1.3, .25, { a }).risk('distract', 'show', -5, 6, 8, .2, { a });
+    const d = S.one([-1, 1]), A = S.exit({ min: 18, dir: -d, far: true }), B = S.exit({ min: 18, dir: d, far: true, not: A }), v = 3.0; for (let i = 0; i < 5; i++) { const a = S.who(), off = [.4, -.4, 0][i % 3], u = i * .62; if (i === 4 && S.chance(.5)) { a.enter(u, p(0, .6), { exit: A, run: true, v, off: 0, clip: 'jog' }).do('tieShoe', null).do('look', .8, { face: p(d * 6, .6) }).leave({ exit: B, run: true, v: 3.5 }); continue; } a.pass(u, p(0, .6), A, B, { run: true, v, off, clip: 'jog' }); } const a = S.cast[0]; for (let u = -10; u < 12; u += 3) S.beats.push({ u, a, pt: null, r: 4, share: .6, kind: 'back', film: 0 }); S.risk('hurt', 'crash', a.start, a.end, 1.3, .25, { a }).risk('distract', 'show', -5, 6, 8, .2, { a });
   } },
   star: { at: 'mid', make(S, p) { // sunglasses, two wide backs, and everybody's telephone
     const d = S.one([-1, 1]), A = S.exit({ min: 14, dir: -d }), B = S.exit({ min: 18, dir: d, not: A }), s = S.who(), g = [S.who('man'), S.who('man')], U = 11, v = 1.35; s.enter(0, p(0, .2), { exit: A, v }).do('h_wave', 3, { face: p(0, 5) }).do('film', 3, { face: p(1, 3) }).until(U, 'h_wave', { face: p(-1, 4) }).leave({ exit: B, v }); g.forEach((a, i) => { a.v = v; a.enter(.2 + i * .3, p(i ? .85 : -.85, .75), { exit: A, off: i ? .6 : -.6, v }).do('look', 4, { face: p(i ? 5 : -5, 5) }).until(U - 1, 'handsUp', { face: p(i ? 2 : -2, 4) }).until(U + i * .3, 'look').leave({ exit: B, off: i ? .65 : -.65, v }); a.calm = true; }); for (let i = 0; i < 6; i++) { const f = S.who(), th = -1.2 + i * .48; f.enter(1.8 + S.R(0, 3), p(Math.sin(th) * 2.4, .2 + Math.cos(th) * 2.4), { run: true, v: 3 }).do('film', 3, { face: p(0, .2) }).until(U + .5, S.one(['film', 'h_wave', 'h_clap']), { face: p(0, .2) }); if (i % 2) f.leave({ exit: B, v: 1.5, off: (i - 2) * .3 }); else f.do('film', 2.6, { follow: s }).do('h_clap', 1.4).leave(); }
-    S.scare(1, 14, { kind: 'watch', share: .7 }).draw(3, U + 2, 18, { film: .85, share: .65, a: s }).risk('distract', 'show', 0, U + 6, 17, .8, { a: s }).risk('hurt', 'fists', 3, U, 1.3, .2, { a: s });
+    S.scare(1, 14, { kind: 'watch', share: .7 }).cheer(U - 1, 14, { a: s, share: .6 }).draw(3, U + 2, 18, { film: .85, share: .65, a: s }).risk('distract', 'show', 0, U + 6, 17, .8, { a: s }).risk('hurt', 'fists', 3, U, 1.3, .2, { a: s });
   } },
   seller: { at: 'nook', make(S, p) { // umbrellas, no rain, and a customer who tries one anyway
     const a = S.who(), c = S.who(), d = S.who(), t = [S.one(TINTS), S.one(TINTS), S.one(TINTS)], U = S.R(28, 38), cr = S.prop('crate'); a.enter(0, p(0, 0)).do('h_pick', 1.2, { face: p(.6, .3) }); cr.key(-1e4, S.hold(a, 'l', { up: true, y: -.30 })).key(.4, S.put(p(.65, .3)), { blend: .5 }); for (let i = 0; i < 2; i++) S.prop('furled', t[i + 1]).key(-1e4, S.hold(a, 'l', { up: true, y: .22, x: .05 * i, z: .05 })).key(.5, S.put(p(.58 + i * .13, .3), { y: .72, rz: .12 - i * .3 }), { blend: .5 }).key(U + 2, S.hold(a, 'l', { up: true, y: .22, x: .05 * i, z: .05 })); const b = S.prop('brolly', t[0]), h1 = S.hold(a, 'r', { up: true }); b.key(2, (u, M) => { if (!h1(u, M)) return false; const k = ss(2, 2.5, u); M.scale(_s1.set(.18 + .82 * k, 1, .18 + .82 * k)); return true; }, { blend: 0 }); a.do('h_hold', 5, { face: p(-2, 5) }).do('h_hold', 5, { face: p(2, 5) });
@@ -800,7 +1007,7 @@ export const TYPES = Object.keys(PLAY);
 // Passers-by stay on their own path but bend its time: they stop, hurry on, or run back the way they came, then make up for it.
 const _t = blank();
 class Notice {
-  constructor(w, ground) { this.w = w; this.ground = ground; this.k = new Float64Array(9); this.r = new Float64Array(9); this.n = 0; this.on = false; this.stop = -1; this.rest = -1; this.g0 = 0; this.next = null; this.pre = { clip: 'look', m: 0, x: 0, z: 0, yaw: 0 }; this.fn = (t, out) => this.play(t, out); }
+  constructor(w, ground) { this.w = w; this.ground = ground; this.k = new Float64Array(9); this.r = new Float64Array(9); this.n = 0; this.on = false; this.stop = -1; this.rest = -1; this.g0 = 0; this.next = null; this.pre = { clip: 'look', m: 0, x: 0, z: 0, yaw: 0 }; this.eye = { x: 0, y: 1.5, z: 0 }; this.run = 'run'; this.back = null; this.clip = 'look'; this.was = ''; this.fn = (t, out) => this.play(t, out); }
   get K() { return PEOPLE[this.w.person]; }
   /** Seconds ahead of (+) or behind (-) their own path, u seconds in. */
   shift(u) { let g = this.g0; const k = this.k, r = this.r; for (let i = 0; i < this.n - 1 && u > k[i]; i++) { const e = Math.min(u, k[i + 1]), w = (e - k[i]) / (k[i + 1] - k[i] || 1), q = r[i] + (r[i + 1] - r[i]) * w; g += ((r[i] + q) / 2 - 1) * (e - k[i]); } return g; }
@@ -814,28 +1021,33 @@ class Notice {
   start(kind, T, sx, sz, lx, lz, r1, r2, film) {
     const cut = this.on && T > this.T && T < this.T + this.stop, u = T - this.T, was = cut ? this.shift(u) : 0, v0 = cut ? this.rate(u) : 1, P = this.pre; P.m = 0;
     if (cut) { const k = ss(.1, 1, u) * (1 - ss(this.h1 + .3, this.h1 + 3.2, u)), m = this.side ? (u < this.h0 ? 0 : 1 - ss(this.h1, this.h1 + .8, u)) : ss(.3, .95, u) * (1 - ss(this.h1, this.h1 + .8, u)); P.clip = this.clip; P.m = m; P.yaw = this.yaw; P.x = this.ox * k; P.z = this.oz * k; } else P.x = P.z = 0;
-    this.T = T; this.g0 = was; this.lx = lx; this.lz = lz; this.r1 = r1; this.n = 0; this.stop = 0; this.next = null; this.w.at(T + was, _t); const d = Math.hypot(_t.x - sx, _t.z - sz) || 1, x0 = _t.x, z0 = _t.z; this.ox = this.oz = 0; this.side = 0; this.yaw = Math.atan2(lx - x0, lz - z0);
+    this.T = T; this.g0 = was; this.lx = lx; this.lz = lz; this.r1 = r1; this.n = 0; this.stop = 0; this.next = null; _t.pin = false; this.w.at(T + was, _t); if (_t.pin && !cut) { this.on = false; return false; } const d = Math.hypot(_t.x - sx, _t.z - sz) || 1, x0 = _t.x, z0 = _t.z; this.ox = this.oz = 0; this.side = 0; this.yaw = Math.atan2(lx - x0, lz - z0); this.eye.x = lx; this.eye.z = lz; const C = this.K.clips; this.run = kin(C, sx === lx && sz === lz ? 'runPanic' : 'run', frac(r1 * 7 + r2)); if (!C[this.run]) this.run = known(this.K, 'run'); this.back = C.runLookBack && r1 > .4 ? 'runLookBack' : null;
     if (kind === 'flee') {
-      const v = 2.7, R = 2.2 + r1 * 2.4; let best = 0, far = d + 2.6; if (/walk/i.test(_t.clip)) for (const s of [1, -1]) { let ok = true; for (let i = 1; i < 5 && ok; i++) { this.w.at(T + was + s * v * R * i / 4, _t); ok = /walk/i.test(_t.clip); } if (!ok) continue; const e = Math.hypot(_t.x - sx, _t.z - sz); if (e > far) { far = e; best = s; } }
+      const v = 2.45 + r2 * .55, R = 2.2 + r1 * 2.4; let best = 0, far = d + 2.6; if (/walk|jog|hurry/i.test(_t.clip)) for (const s of [1, -1]) { let ok = true; for (let i = 1; i < 5 && ok; i++) { this.w.at(T + was + s * v * R * i / 4, _t); ok = /walk|jog|hurry/i.test(_t.clip); } if (!ok) continue; const e = Math.hypot(_t.x - sx, _t.z - sz); if (e > far) { far = e; best = s; } }
       if (best) {
         this.w.at(T + was + best * 2, _t); this.v = clamp(Math.hypot(_t.x - x0, _t.z - z0) / 2, .7, 1.8); this.side = best; this.key(0, v0); this.key(.25, v0 * .3); this.key(.45, best * v); this.key(R, best * v); this.h0 = this.k[3]; this.key(.5, 0); if (best < 0) this.key(1.4 + r2 * 3, 0); this.h1 = this.k[this.n - 1]; this.settle(); if (best > 0) this.h1 = this.k[this.n - 2];
-        this.clip = known(this.K, r2 < .4 ? 'look' : r2 < .6 ? 'film' : 'cower'); if (this.safe()) { this.kind = 'flee'; this.on = true; return true; } this.side = 0;
+        this.clip = this.fresh(r2 < .4 ? ['look', 'look2', 'look3'] : r2 < .55 ? ['film', 'photo'] : r2 < .66 ? ['phoneCall', 'phone'] : ['cower', 'cower2', 'look2'], r1); if (this.safe()) { this.kind = 'flee'; this.on = true; return true; } this.side = 0;
       }
       kind = 'cower';
     }
-    const cow = kind === 'cower', back = kind === 'back', hold = cow ? 2.6 + r1 * 4 : back ? 1.6 + r1 * 2.6 : 3 + r1 * 5; this.clip = known(this.K, cow ? 'cower' : film ? 'film' : r2 < .22 && !back ? 'point' : 'look'); this.kind = kind;
-    const push = back ? 1.1 + r2 * .7 : cow ? .6 : .25 + r2 * .5, sgn = back || cow || r2 < .5 ? 1 : -.4, ax = (x0 - sx) / d * push * sgn, az = (z0 - sz) / d * push * sgn; if (this.ground.free(x0 + ax, z0 + az)) { this.ox = ax; this.oz = az; }
+    const cow = kind === 'cower', back = kind === 'back', glad = kind === 'cheer'; let hold = cow ? 2.6 + r1 * 4 : back ? 1.6 + r1 * 2.6 : glad ? 2.4 + r1 * 3 : 3 + r1 * 5; this.kind = kind;
+    this.clip = this.fresh(cow ? (r2 < .26 ? ['handsUp', 'cower'] : r2 < .42 ? ['startle', 'startle2'] : ['cower', 'cower2']) : glad ? (r2 < .55 ? ['h_clap'] : r2 < .72 ? ['applaud', 'h_clap'] : r2 < .86 ? ['waveHi', 'h_wave'] : ['laugh', 'h_clap']) : back ? (r2 < .28 ? ['startle', 'startle2'] : r2 < .40 ? ['jumpBack', 'startle'] : r2 < .5 ? ['shrug', 'look'] : ['look', 'look2', 'look3']) : film ? ['film', 'photo', 'film'] : r2 < .16 ? ['point', 'pointSign'] : r2 < .30 ? ['foldArms', 'look2'] : r2 < .36 ? ['h_wring', 'look3'] : ['look', 'look2', 'look3'], r1);
+    if (C[this.clip].once) hold = Math.min(hold, C[this.clip].dur + .15); // one gesture, and on they go
+    const push = back ? 1.1 + r2 * .7 : cow ? .6 : glad ? 0 : .25 + r2 * .5, sgn = back || cow || r2 < .5 ? 1 : -.4, ax = (x0 - sx) / d * push * sgn, az = (z0 - sz) / d * push * sgn, far = push > .05 && MAP ? MAP.c.sweep(x0, z0, x0 + ax, z0 + az, .30) : 0, ex = x0 + ax * far, road = (ex > AVE.x0 - .4 && ex < AVE.x1 + .4) && !(x0 > AVE.x0 - .4 && x0 < AVE.x1 + .4); if (far > .15 && !road) { this.ox = ax * far; this.oz = az * far; } // never through a wall, never onto the avenue
     for (const h of [hold, 1.1]) { this.n = 0; this.key(0, v0); this.key(.65, 0); this.key(h, 0); this.h1 = this.k[2]; this.settle(); if (this.safe() || cut && h < 2) { this.on = true; return true; } } this.on = false; this.n = 0; return false;
   }
+  /** One of these, but not what they did last time. */
+  fresh(list, r) { const C = this.K.clips, L = list.filter((c) => C[c]); let c = L.length ? L[Math.min(L.length - 1, Math.floor(r * L.length))] : known(this.K, list[0]); if (c === this.was && L.length > 1) c = L[(L.indexOf(c) + 1) % L.length]; return (this.was = c); }
   play(t, out) {
     const u = t - this.T; if (!this.on || u < 0 || u >= this.stop) return false; const g = this.shift(u); this.w.at(t + g, out); if (out.hide) return true; const K = this.K, look = Math.atan2(this.lx - out.x, this.lz - out.z), D = K.clips[this.clip], ph = D.once ? clamp((u - .3) / D.dur) : t / D.dur + this.r1, P = this.pre, e = ss(this.h1, this.h1 + .8, u);
+    out.pin = false; const see = ss(.12, .7, u) * (1 - e); if (see > .02) { out.gaze = this.eye; out.gazeK = .9 * see; } if (u > .5 && e < .5 && this.w.holds) this.w.holds = null;
     // Their own glances fade first and come back last, so only one thing is ever mixed in.
     const own = Math.max(1 - ss(0, .3, u), ss(this.h1 + .85, this.h1 + 1.4, u)); out.mix *= own; if (out.mix < .002) { out.mix = 0; out.clip2 = null; }
     if (u < .3 && (P.m > .01 || P.x || P.z)) { const q = 1 - ss(0, .3, u); out.x += P.x * q; out.z += P.z * q; if (P.m > .01) { const C = K.clips[P.clip] ? P.clip : 'look'; out.yaw = turn(out.yaw, P.yaw, P.m * q); out.clip2 = C; out.phase2 = K.clips[C].once ? 1 : t / K.clips[C].dur + this.r1; out.mix = P.m * q; } return true; }
     if (this.side) {
-      const s = this.side, a = ss(.3, .7, u), b = ss(this.h0, this.h0 + .55, u), run = known(K, 'run'), pr = Math.abs(u + g - this.g0) * this.v / (strideOf(K, run) * (out.s || 1));
+      const s = this.side, a = ss(.3, .7, u), b = ss(this.h0, this.h0 + .55, u), run = this.run, pr = Math.abs(u + g - this.g0) * this.v / (strideOf(K, run) * (out.s || 1));
       if (s < 0) out.yaw = turn(out.yaw, out.yaw + PI * .999, ss(.25, .75, u) * (1 - e)); if (b > 0 && e < 1) out.yaw = turn(out.yaw, look, b * (1 - e));
-      if (u < this.h0) { if (a > .995) { out.clip = run; out.phase = pr; out.clip2 = null; out.mix = 0; } else if (a > 0) { out.clip2 = run; out.phase2 = pr; out.mix = a; } }
+      if (u < this.h0) { if (a > .995) { out.clip = run; out.phase = pr; const q = this.back ? ss(1.3, 1.7, u) * ss(2.7, 2.2, u) : 0; if (q > .01) { out.clip2 = this.back; out.phase2 = pr; out.mix = q; } else { out.clip2 = null; out.mix = 0; } } else if (a > 0) { out.clip2 = run; out.phase2 = pr; out.mix = a; } }
       else if (b < 1) { out.clip = run; out.phase = pr; out.clip2 = this.clip; out.phase2 = ph; out.mix = b; }
       else if (e <= 0) { out.clip = this.clip; out.phase = ph; out.clip2 = null; out.mix = 0; } else if (e < 1) { out.clip2 = this.clip; out.phase2 = ph; out.mix = 1 - e; } return true;
     }
@@ -850,7 +1062,7 @@ const WINDOW = 150, VOICES = 3; // three voices, each at most one scene per wind
 export class Happenings {
   /** everyone: the full crowd, also where only part of it is drawn. The stages keep clear of it, so they are the same on every computer. */
   constructor({ ctx, seed = 1, walkers = [], everyone = walkers }) {
-    this.ctx = ctx; this.types = TYPES; this.seed = (seed >>> 0) || 1; this.walkers = walkers; this.ground = new Ground(ctx, everyone); this.exits = findExits(this.ground); this.things = new Things(ctx); this.air = new Air(ctx); this.live = []; this.seen = new Set(); this.out = []; this.pool = []; this.now = -1; this.frames = 0; this.frustum = new THREE.Frustum(); this.pm = new THREE.Matrix4(); this.sph = new THREE.Sphere(new THREE.Vector3(), 2.6); this.cam = new THREE.Vector3(); this.shots = [];
+    this.ctx = ctx; this.types = TYPES; this.seed = (seed >>> 0) || 1; this.walkers = walkers; MAP = walkGrid(ctx.collide); this.ground = new Ground(ctx, everyone); this.plans = new Map(); this.mail = new Map();  this.exits = findExits(this.ground); this.things = new Things(ctx); this.air = new Air(ctx); this.live = []; this.seen = new Set(); this.out = []; this.pool = []; this.now = -1; this.frames = 0; this.frustum = new THREE.Frustum(); this.pm = new THREE.Matrix4(); this.sph = new THREE.Sphere(new THREE.Vector3(), 2.6); this.cam = new THREE.Vector3(); this.shots = [];
     const all = (id) => { const L = Object.keys(PEOPLE).filter((k) => (k === id || k.startsWith(id + '#')) && !PEOPLE[k].rare && PEOPLE[k].clips?.walk && PEOPLE[k].clips.stand); return L.length ? L : ['man']; }; this.kinds = { man: all('man'), woman: all('woman') };
     this.notice = new Map(walkers.filter((w) => PEOPLE[w.person]).map((w) => [w, new Notice(w, this.ground)])); this.sites = this.findSites();
     // The running order: one fixed shuffle for this seed, reshuffled in small blocks each time round, so nothing comes back for a long while.
@@ -860,7 +1072,7 @@ export class Happenings {
   /** A new round: another programme on the same stages. Build every Happenings of a party with the same constructor seed, then reseed it. */
   reseed(seed) {
     for (const n of this.notice.values()) if (n.on) this.drop(n); for (const n of this.notice.values()) n.rest = -1;
-    this.live.length = 0; this.seen.clear(); this.shots.length = 0; this.air.sign(null, 0); this.seed = (seed >>> 0) || 1;
+    this.live.length = 0; this.seen.clear(); this.shots.length = 0; this.air.sign(null, 0); this.seed = (seed >>> 0) || 1; this.plans.clear(); this.mail.clear(); MAP.reset(); // the round may have put new things in the street
     const r = rng(this.seed * 7 + 3); this.order.sort(); for (let i = this.order.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)), q = this.order[i]; this.order[i] = this.order[j]; this.order[j] = q; }
   }
   /** The target's outfit belongs to the target alone: scenes stop casting it, and whoever is wearing it now changes. brain.js calls this. */
@@ -884,15 +1096,22 @@ export class Happenings {
   /** What voice k plays in window n. The same answer for everyone, whenever they ask. */
   plan(k, n) {
     const i = n * VOICES + k, r = rng(this.seed * 131 + i * 977 + 5), N = this.order.length; if (!N || (k && r() < .2)) return null; const e = Math.floor(i / N), p = i % N, b = Math.floor(p / 6) * 6, block = this.order.slice(b, b + 6), q = rng(this.seed + e * 389 + b * 17); for (let a = block.length - 1; a > 0; a--) { const c = Math.floor(q() * (a + 1)), x = block[a]; block[a] = block[c]; block[c] = x; }
-    const type = block[p - b], S = this.sites[PLAY[type].at], mine = S.filter((s) => Math.floor((s.z + 240) / 80) % VOICES === k), L = mine.length ? mine : S; return { type, site: L[Math.floor(r() * L.length)], start: n * WINDOW + k * WINDOW / VOICES + r() * 16, seed: Math.floor(r() * 1e9) + 1 };
+    const type = block[p - b], S = this.sites[PLAY[type].at], mine = S.filter((s) => Math.floor((s.z + 240) / 80) % VOICES === k), L = mine.length ? mine : S, start = n * WINDOW + k * WINDOW / VOICES + r() * 16; let site = L[Math.floor(r() * L.length)]; for (let a = 0; a < 6 && !this.calm(site, start); a++) site = L[Math.floor(r() * L.length)]; return { type, site, start, seed: Math.floor(r() * 1e9) + 1 };
+  }
+  /** Nobody delivers anything there in the next half minute. The couriers follow the shared clock alone, so this is the same for everybody. */
+  calm(s, t) {
+    const R = s.dir ? 9 : (s.r || 1) + 1.6; for (const d of [0, 12, 26]) {
+      const k = Math.floor((t + d) / 6); let L = this.mail.get(k); if (!L) { L = []; try { for (const e of DELIVERIES.at(mod(k * 6 + 3, 172800))) { L.push([e.x, e.z, e.length / 2]); if (e.courier) L.push([e.courier.x, e.courier.z, .5]); } } catch { /* no deliveries today */ } if (this.mail.size > 60) this.mail.clear(); this.mail.set(k, L); }
+      for (const e of L) if (Math.hypot(e[0] - s.x, e[1] - s.z) < R + e[2]) return false;
+    } return true;
   }
   build(type, site, seed, start, key) { try { const s = new Scene(this, type, site, seed, start); s.key = key; for (const t of s.things) if (!t.type.startsWith('car:')) this.things.get(t.type); this.live.push(s); return s; } catch (e) { if (!this.warned) { this.warned = true; console.warn('scene skipped:', type, e.message); } return null; } }
   trigger(type, x, z, t, seed = 1) {
     const T = PLAY[type] ? type : this.order[Math.abs(Math.floor(seed)) % this.order.length], S = T && this.sites[PLAY[T].at]; if (!S?.length || !Number.isFinite(x + z + t + seed)) return null; const near = S.map((s) => ({ s, d: Math.hypot(s.x - x, s.z - z) })).sort((a, b) => a.d - b.d); const key = `t:${T}:${seed}:${Math.round(t)}`; if (this.seen.has(key)) return null; this.seen.add(key);
-    for (const { s } of near.slice(0, 4)) { if (this.live.some((l) => Math.hypot(l.x - s.x, l.z - s.z) < 7 && t < l.T0 + l.stop)) continue; const a = this.build(T, s, Math.abs(Math.floor(seed)) + 1, t, key); if (a) return { id: a.id, type: T, x: s.x, z: s.z, start: a.T0 }; } return null;
+    for (const { s } of near.slice(0, 6)) { if (!this.calm(s, t) || this.live.some((l) => Math.hypot(l.x - s.x, l.z - s.z) < 7 && t < l.T0 + l.stop)) continue; const a = this.build(T, s, Math.abs(Math.floor(seed)) + 1, t, key); if (a) return { id: a.id, type: T, x: s.x, z: s.z, start: a.T0 }; } return null;
   }
   schedule(t) {
-    for (let k = 0; k < VOICES; k++) { const n = Math.floor((t - k * WINDOW / VOICES) / WINDOW); for (const m of [n, n - 1]) { const key = k + ':' + m; if (m < 0 || this.seen.has(key)) continue; const p = this.plan(k, m); if (p && t < p.start) continue; this.seen.add(key); if (!p) continue; const s = this.build(p.type, p.site, p.seed, p.start, key); if (s && t > s.T0 + s.stop) this.live.pop(); else if (s) return; } }
+    for (let k = 0; k < VOICES; k++) { const n = Math.floor((t - k * WINDOW / VOICES) / WINDOW); for (const m of [n, n - 1]) { const key = k + ':' + m; if (m < 0 || this.seen.has(key)) continue; let p = this.plans.get(key); if (p === undefined) { if (this.plans.size > 60) this.plans.clear(); this.plans.set(key, p = this.plan(k, m)); } if (p && t < p.start) continue; this.seen.add(key); if (!p) continue; const s = this.build(p.type, p.site, p.seed, p.start, key); if (s && t > s.T0 + s.stop) this.live.pop(); else if (s) return; } }
   }
   unseen(x, z, far = 58) { const c = this.cam; if (Math.hypot(x - c.x, z - c.z) > far) return true; this.sph.center.set(x, 1.4, z); return !this.frustum.intersectsSphere(this.sph); }
 
@@ -901,17 +1120,19 @@ export class Happenings {
     this.schedule(t); if (this.frames < 3) { this.frames++; return; } // the city's own shadow map is drawn first
     const T = this.things, c = this.cam; T.begin(); let dim = null, k = 0;
     for (let i = this.live.length - 1; i >= 0; i--) {
-      const s = this.live[i], u = t - s.T0; this.react(s, t); for (const a of s.cast) { a.at(t, a.o); if (a.o.hide) a.x = undefined; else { a.x = a.o.x; a.z = a.o.z; } }
+      const s = this.live[i], u = t - s.T0; this.react(s, t); for (const a of s.cast) { a.at(t, a.o); if (a.o.hide) a.x = undefined; else { const b = a.body, k = b && !a.o.pin && Math.abs(a.last.t - b.seen) < .3 ? 1 : 0; a.x = a.o.x + (k ? b.dx : 0); a.z = a.o.z + (k ? b.dz : 0); } }
       let left = 0; for (const th of s.things) {
         if (th.done) continue; if (!th.matrix(u, _m)) continue; const e = _m.elements, x = e[12], z = e[14];
         if (u > s.stop) { if (this.unseen(x, z, 48)) { th.done = true; continue; } left++; } if (!th.shown) { if (u < s.stop && this.unseen(x, z)) th.shown = true; else continue; }
+        if (th.car && this.ctx.hazards) { const q = th.haz || (th.haz = { x: 0, z: 0, yaw: 0, v: 0, hl: 2.65, hw: 1.0, id: s.id }), S = th.car.s; q.x = x; q.z = z; q.yaw = S.dir * H; q.v = (th.car.pos(u - .05) - th.car.pos(u + .05)) / .1; this.ctx.hazards.push(q); } // people jump back, traffic brakes
         const d = Math.hypot(x - c.x, z - c.z); if (d > (th.car ? 220 : 120) || d < 1e-3 && !th.car) continue; if (th.car) T.put(th.type + (d < 40 ? '' : ':lo'), _m); else T.put(th.type, _m, th.tint);
       }
-      for (const a of s.cast) if (!a.o.hide && Math.hypot(a.o.x - c.x, a.o.z - c.z) < 60) { const o = a.o; if ((o.clip === 'film' || o.clip === 'phone') && o.mix < .5) { boneMatrix(a.K, o, 0, _m); _m.multiply(PHONE); T.put('phone', _m); } for (const d of a.doors) { const w = u - d[1]; if (w > -.9 && w < 1.3) { this.leaf(d[0], ss(-.9, -.15, w) * (1 - ss(.35, 1.3, w))); } } }
+      for (const a of s.cast) if (!a.o.hide && Math.hypot(a.o.x - c.x, a.o.z - c.z) < 60) { const o = a.o; if (PHONE_CLIPS.has(o.clip2 && o.mix > .5 ? o.clip2 : o.clip) && !a.held.some((h) => h.hand === 'r' && h.u0 <= u && h.u1 > u)) { s.limb(a, 0, _m); _m.multiply(PHONE); T.put('phone', _m); } for (const d of a.doors) { const w = u - d[1]; if (w > -.9 && w < 1.3) { this.leaf(d[0], ss(-.9, -.15, w) * (1 - ss(.35, 1.3, w))); } } }
+      for (const a of s.cast) if (!a.o.hide) { const L = a.last, o = a.o; L.x = o.x; L.y = o.y; L.z = o.z; L.yaw = o.yaw; L.t = t; }
       for (const m of s.smokes) this.smoke(m, u); if (s.dim) { const f = s.dim.f(u); if (f > .001 && f > k) { k = f; dim = s.dim.quad; } }
       if (u > s.stop && !left || u < -400) this.live.splice(i, 1);
     }
-    for (const n of this.notice.values()) if (n.on) { const q = n.next; if (q && t >= q[1]) { if (!n.start(...q)) { this.drop(n); continue; } } if (t > n.T + n.stop || t < n.T - 60) { this.drop(n); continue; } if (n.clip === 'film' && t > n.T + .6 && t < n.T + n.h1 && n.w.x !== undefined && Math.hypot(n.w.x - c.x, n.w.z - c.z) < 34 && n.play(t, _u)) { if ((_u.clip === 'film' || _u.clip2 === 'film' && _u.mix > .5) && !_u.hide) { _u.s = _u.s || 1; boneMatrix(n.K, _u, 0, _m); _m.multiply(PHONE); T.put('phone', _m); } } }
+    for (const n of this.notice.values()) if (n.on) { const q = n.next; if (q && t >= q[1]) { if (!n.start(...q)) { this.drop(n); continue; } } if (t > n.T + n.stop || t < n.T - 60) { this.drop(n); continue; } if (PHONE_CLIPS.has(n.clip) && t > n.T + .6 && t < n.T + n.h1 && n.w.x !== undefined && Math.hypot(n.w.x - c.x, n.w.z - c.z) < 34 && n.play(t, _u)) { if (PHONE_CLIPS.has(_u.clip2 && _u.mix > .5 ? _u.clip2 : _u.clip) && !_u.hide) { const C = this.ctx.crowd; if (!C || !C.bone || !C.bone(n.w, 'rHand', _m)) { _u.s = _u.s || 1; if (C && C.shift) C.shift(n.w, _u); boneMatrix(n.K, _u, 0, _m); } _m.multiply(PHONE); T.put('phone', _m); } } }
     this.air.sign(dim, k); T.end(); this.air.end();
   }
   drop(n) { n.on = false; n.next = null; n.rest = n.T + n.stop + 22; if (n.w.over === n.fn) n.w.over = null; }
@@ -925,10 +1146,10 @@ export class Happenings {
   react(s, t) { while (s.done < s.beats.length && t >= s.T0 + s.beats[s.done].u) { const b = s.beats[s.done++], T = s.T0 + b.u; if (t - T > 30) continue; let x = s.x, z = s.z; if (b.pt) { x = b.pt[0]; z = b.pt[1]; } else if (b.a) { b.a.spot(clamp(b.u, b.a.start, b.a.end), _f); x = _f.x; z = _f.z; } this.ripple(x, z, T, b.r, b.share, b.kind, b.film, s.seed + s.done * 31, b.look); } }
   ripple(x, z, T, r, share, kind, film, seed, look = null) {
     const q = rng(seed), lx = look ? look[0] : x, lz = look ? look[1] : z; for (const [w, n] of this.notice) {
-      const p = q(), r1 = q(), r2 = q(); if (w.over && w.over !== n.fn) continue; const on = n.on && T < n.T + n.stop, begun = on && T >= n.T; if (kind === 'flee' ? on && (n.kind === 'flee' || n.kind === 'cower') : on || T < n.rest) continue;
+      const p = q(), r1 = q(), r2 = q(); if (w.over && w.over !== n.fn) continue; const on = n.on && T < n.T + n.stop, begun = on && T >= n.T; if (kind === 'flee' ? on && (n.kind === 'flee' || n.kind === 'cower') : kind === 'cheer' ? on && n.kind !== 'watch' : on || T < n.rest) continue;
       w.at(begun ? T + n.shift(T - n.T) : T, _t); if (_t.hide) continue; const d = Math.hypot(_t.x - x, _t.z - z); if (d > r || d < .2 || p > share * (1.25 - .5 * d / r)) continue;
       const wait = kind === 'flee' || kind === 'cower' ? .12 + d / 26 + r1 * .38 : .25 + d / 14 + r1 * 1.1, k = kind === 'flee' && d > r * .62 && r2 < .5 ? 'watch' : kind, args = [k, T + wait, x, z, lx, lz, r1, r2, r2 > 1 - film];
-      if (begun) { n.next = args; continue; } n.on = false; if (n.start(...args)) w.over = n.fn; else if (w.over === n.fn) w.over = null;
+      if (begun) { n.next = args; continue; } if (kind === 'cheer' && !on && w.day && w.day.still === false && r1 < .4) continue; n.on = false; if (n.start(...args)) w.over = n.fn; else if (w.over === n.fn) w.over = null;
     }
   }
   onShot(x, z, t) {

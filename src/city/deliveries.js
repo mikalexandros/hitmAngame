@@ -1,6 +1,7 @@
 // DELIVERIES. Now and then a courier threads down 7th Avenue for Manu Meals or Beau-na-petite; now and then the Manu Meals van.
 // Where everybody is, and what they are doing, is a pure function of the shared clock: each time window is planned once from its
-// own seed, round the traffic lights, the queues in traffic.js and the walkers in paths.js, and after that it is only read back.
+// own seed, round the traffic lights, the queues in flow.js and the walkers in paths.js, and after that it is only read back.
+// The cars see them too: flow.js asks onRoad() before it moves anything.
 // Vehicles are modelled facing +z on y = 0, midway between the wheels; +x is their left. Couriers use the bones of people.js.
 import * as THREE from 'three';
 import { PAL, paint, skinDepth } from '../style.js';
@@ -15,6 +16,7 @@ const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, t)
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const near = (a, b) => b + Math.atan2(Math.sin(a - b), Math.cos(a - b)); // angle a, written so that it lies next to b
 const css = (h) => '#' + h.toString(16).padStart(6, '0');
+const hash = (a, b) => { let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
 /** Smooth curve through rows [t, v0, v1, ...] without overshoot. */
 function curve(K) {
   const n = K.length, m = K[0].length - 1, D = [], M = [];
@@ -517,7 +519,7 @@ class Rig {
     const J = this.J, fwd = new THREE.Vector3(0, 0, 1), inv = (a, b) => frameOf(qt(), _d.subVectors(J[b], J[a]), fwd).invert();
     this.limb = [['lUpperArm', 'lForeArm', 'lHand', -1], ['rUpperArm', 'rForeArm', 'rHand', -1], ['lThigh', 'lShin', 'lFoot', 1], ['rThigh', 'rShin', 'rFoot', 1]].map(([a, b, c, s]) => ({ a, b, c, s, la: J[a].distanceTo(J[b]), lb: J[b].distanceTo(J[c]), qa: inv(a, b), qb: inv(b, c), off: J[a].clone().sub(J[s < 0 ? 'chest' : 'root']) }));
     this.up = J.root.y - J.lThigh.y; this.ankle = J.lFoot.y; const gait = P.clips.walkEasy ? 'walkEasy' : 'walk'; this.stride = P.clips[gait].stride || P.stride; this.clips = {}; // the easy walk is made for 1.1 m/s, the pace of someone carrying a full bag
-    for (const [k, from] of [['walk', gait], ['stand', 'stand'], ['wait', P.clips.waitShift ? 'waitShift' : 'look'], ['watch', P.clips.waitWatch ? 'waitWatch' : 'look']]) this.clips[k] = this.bake(P.clips[from]);
+    for (const [k, from] of [['walk', gait], ['stand', 'stand'], ['wait', P.clips.waitShift ? 'waitShift' : 'look'], ['watch', P.clips.waitWatch ? 'waitWatch' : 'look'], ['wait2', P.clips.waitHands ? 'waitHands' : 'look'], ['wait3', P.clips.tapFoot ? 'tapFoot' : P.clips.waitLight ? 'waitLight' : 'look'], ['wait4', P.clips.stand2 ? 'stand2' : 'look'], ['watch2', P.clips.look2 ? 'look2' : 'look'], ['watch3', P.clips.stretch ? 'stretch' : 'look']]) this.clips[k] = this.bake(P.clips[from]);
   }
   /** Read a clip of people.js into poses, one per frame. */
   bake(clip) {
@@ -638,7 +640,7 @@ function kerbSpot(st, c) {
 function planRide(w) {
   const r = rng(9001 + w * 13); if (r() > .42) return null;
   const odd = w % 2, kr = r(), kind = kr < .5 ? 'bicycle' : kr < .8 ? 'moped' : 'motorbike', brand = r() < .52 ? 'manu' : 'beau', V = RIDE[kind], look = LOOKS.findIndex((l) => l.brand === brand && l.hat === (kind === 'bicycle' ? 'open' : 'full')) + (r() < .5 ? 0 : 1);
-  const X = GAPS[odd], vc = V.v * (.94 + r() * .14), ar = r(), act = ar < .38 ? 'through' : kind === 'motorbike' ? 'phone' : odd ? (ar < .72 ? 'phone' : 'wait') : ar < .80 ? 'deliver' : 'phone', n = act === 'through' ? 0 : odd ? (r() < .5 ? 47 : 46) : 45, st = n && STOPS[n], seed = Math.floor(r() * 1e6);
+  const X = GAPS[odd] + (hash(w, 41) - .5) * .18, vc = V.v * (.94 + r() * .14), ar = r(), act = ar < .38 ? 'through' : kind === 'motorbike' ? 'phone' : odd ? (ar < .72 ? 'phone' : 'wait') : ar < .80 ? 'deliver' : 'phone', n = act === 'through' ? 0 : odd ? (r() < .5 ? 47 : 46) : 45, st = n && STOPS[n], seed = Math.floor(r() * 1e6);
   const jitter = r(), wait = r(), lineOf = (s) => s.z - (s.n === 42 ? 14.95 : 10.6);
 
   const P = new Path(X, -FAR_Z - 4, 0), south = (z) => P.go(z - P.z), lines = (a, b) => { for (const s of STREETS) { const z = lineOf(s); if (z > a && z <= b) { south(z); P.mark('L' + s.n); } } };
@@ -666,7 +668,7 @@ function planRide(w) {
     glances.push({ t: until(D.t, 43.7) - 1.5, d: 1.5, y: sd < 0 ? -1.15 : 1.15 }); foot(D, until(D.t, 43.7) - D.t, 1); // everything on the avenue stands still from here until the green
     yieldAt('h1', c + sd * 1.6, 3.4); D.to(M.stop, 3.6, 0, A, B);
     const ts = D.t, bike = P.at(M.stop, {}), th = bike.yaw, stand = [bike.x - .62 * Math.cos(th) - .50 * Math.sin(th), bike.z + .62 * Math.sin(th) - .50 * Math.cos(th)]; // beside the back wheel, on the kerb
-    let te = ts + 9 + wait * 6;
+    let te = ts + 7 + wait * 6 + hash(w, 42) * 5;
     if (act === 'phone') phone.push({ a: ts + .7, b: te - 1.5 });
     else {
       const a0 = ts + 1.0, a1 = a0 + 1.9; walk = { a0, a1, stand, bag: act === 'deliver', keys: [[a0, th]] };
@@ -675,7 +677,7 @@ function planRide(w) {
         const b0 = a1 + .1, L = st.door, dx = L[0] - stand[0], dz = L[1] - stand[1], len = Math.hypot(dx, dz), dir = Math.atan2(dx, dz); Object.assign(walk, { r0: b0 + .5, r1: b0 + 1.2, l0: b0 + 1.2, l1: b0 + 2.4, dir: [dx / len, dz / len] });
         key(b0, th); key(b0 + .8, th + H); const u0 = b0 + 2.3, u1 = u0 + 1.5; key(u0, th + H); let y = near(dir, th + PI); if (y < th + H - .3) y += TAU; key(u1, y, true); // he turns away over the back of the bike
         const go = (t, back) => { for (let i = 0; i < 60; i++) { const q = new Drive(t + i * .5, 0, 0); q.to(len, 1.12, 0, 1.3, 1.3); let ok = true; const o = {}; for (let k = Math.ceil(q.q[0].t / HALF); k * HALF < q.t && ok; k++) { const e = q.at(k * HALF, o).s / len, f = back ? 1 - e : e, px = stand[0] + dx * f, pz = stand[1] + dz * f, a = crowdAt(k); for (let j = 0; j < a.length; j += 2) if (Math.abs(a[j] - px) < .85 && Math.abs(a[j + 1] - pz) < .85) { ok = false; break; } } if (ok || i === 59) return q; } };
-        walk.out = go(u1, false); const w1 = walk.out.t, w2 = w1 + 6 + wait * 5; key(w1 - .35, y); key(w1 + .55, L[2]); key(w2, L[2]); key(w2 + 1.4, dir + PI); walk.home = go(w2 + 1.4, true);
+        walk.out = go(u1, false); const w1 = walk.out.t, w2 = w1 + (hash(w, 43) < .35 ? 3.4 : 6) + wait * 5 + (hash(w, 43) > .8 ? 5 : 0); key(w1 - .35, y); key(w1 + .55, L[2]); key(w2, L[2]); key(w2 + 1.4, dir + PI); walk.home = go(w2 + 1.4, true);
         const w4 = walk.home.t, p0 = w4 + .45; key(w4 - .3, dir + PI); key(w4 + .5, th + H); Object.assign(walk, { p0, p1: p0 + 1.2, q0: p0 + 1.1, q1: p0 + 1.8, door: [w1, w2] }); key(p0 + 1.7, th + H); key(p0 + 2.5, th); walk.m0 = p0 + 2.5;
       } else { key(a1 + .2, th); key(a1 + 1.4, th - .75); walk.m0 = a1 + 9 + wait * 7; key(walk.m0 - 1.3, th - .75); key(walk.m0, th); walk.door = [a1 + 1.4, walk.m0 - 1.3]; }
       walk.m1 = walk.m0 + 2.0; te = walk.m1 + 1.6;
@@ -686,7 +688,7 @@ function planRide(w) {
     D.to(M.back, 3.8, 3.8, A, B); avenue(D, after);
   }
   D.to(P.end, vc, vc, V.A, V.B);
-  const plan = { w, kind, brand, look, V, P, D, t0: start, t1: D.t, feet: feetDown, glances, phone, walk, seed, act, wheelbase: V.front - V.rear };
+  const plan = { w, kind, brand, look, V, P, D, t0: start, t1: D.t, feet: feetDown, glances, phone, walk, seed, act, hold: 0, rate: 1, idle: 'wait' + ['', '2', '3', '4'][Math.floor(hash(seed, 51) * 4)], peek: 'watch' + ['', '2', '3'][Math.floor(hash(seed, 52) * 3)], loose: .6 + hash(seed, 53) * .9, stoop: (hash(seed, 54) - .5) * .12, nosy: .3 + hash(seed, 55) * .4, wheelbase: V.front - V.rear };
   settleRide(plan, stopsAt); return plan;
 }
 
@@ -702,8 +704,9 @@ function settleRide(p, stopsAt) {
 }
 const read = (A, p, t) => { const u = clamp((t - p.t0) * 10, 0, A.length - 1.001), i = Math.floor(u); return A[i] + (A[i + 1] - A[i]) * (u - i); };
 
-// THE VAN rides as an eighth car behind the seven of a queue in the west lane, a place traffic.js always leaves empty. Same numbers as there.
-const RUN = 17.4, UP = 4.2, DOWN = 5, TOP = 1 / (RUN - (UP + DOWN) / 2), DELAY = 3.996, NOSE = VAN.h, SLOT = 51.3, lineK = (k) => -FAR_Z + 80 * k + 69.5;
+// THE VAN rides behind the queue in the west lane, a place flow.js always leaves empty (a queue there is at most 48 m long). It moves at the pace of the
+// light, 5.7 m/s, and sets off after the last car before it.
+const RUN = 17.84, UP = 3.8, DOWN = 3.8, TOP = 1 / (RUN - (UP + DOWN) / 2), DELAY = 4.6, NOSE = VAN.h, SLOT = 51.3, lineK = (k) => -FAR_Z + 80 * k + 69.5;
 const eased = (u) => (u <= 0 ? 0 : u >= RUN ? 1 : u < UP ? TOP * u * u / (2 * UP) : u < RUN - DOWN ? TOP * (u - UP / 2) : 1 - TOP * (RUN - u) * (RUN - u) / (2 * DOWN));
 const settle = (s) => { const w = STREETS[STREETS.length - 1].z; return s - 3.7 * ss(w - 90, w - 66, s) * (1 - ss(w - 5, w + 18, s)); };
 const vanZ = (k, u) => settle(lineK(k) - SLOT + 80 * eased(u)) - NOSE;
@@ -732,7 +735,7 @@ function planVan(w) {
     D.to(M.h2, 3.4, 0, A, B); let go = 0; for (let i = 0; i < 9 && !go; i++) for (let e = 40.6; e <= 43.41 && !go; e += .4) { const t = until(D.t, e) + i * CYCLE; if (clear(Out, t, t + 5)) go = t; } if (!go) go = until(D.t, 42); D.hold(go - D.t); // nobody on the pavement line, and the avenue standing on red
     D.to(M.slot, 3.6, 0, A, 1.5); q = Math.floor(go / CYCLE) + 1; k = kt + 1; ride(M.slot, zs, 20);
   }
-  return { w, kind: 'van', brand: 'manu', van: true, P, D, t0: start, t1: D.t, hz, act: n ? 'stop' : 'through' };
+  return { w, kind: 'van', brand: 'manu', van: true, P, D, t0: start, t1: D.t, hz, hold: 0, rate: 1, act: n ? 'stop' : 'through' };
 }
 
 const WINDOW = 240, VAN_WINDOW = 960, plans = new Map(); // seconds; both divide the day of the shared clock
@@ -756,16 +759,26 @@ function onFoot(p, t, o) {
 }
 const seated = (p, t) => { const w = p.walk; return !w || t <= w.a0 ? 0 : t < w.a1 ? (t - w.a0) / (w.a1 - w.a0) : t < w.m0 ? 1 : t < w.m1 ? 1 - (t - w.m0) / (w.m1 - w.m0) : 0; }; // 0 in the saddle, 1 standing beside it
 
+/** The same, as this screen shows it: whoever had to brake for you runs a little behind the plan. */
+const here = (t) => { const L = active(t); for (let i = 0; i < L.length; i++) shift[i] = Math.max(L[i].t0, shift[i] - L[i].hold); return L; };
+/** What of theirs is on the roadway of the avenue at time t: fills out[] with { x, z, yaw, v, hl, hw } and returns how many. Asked for thousands of moments ahead, so it leaves nothing behind. */
+const _on = {};
+export function onRoad(t, out) {
+  const L = active(t); let n = 0; for (let i = 0; i < L.length; i++) {
+    const p = L[i], v = p.D.at(shift[i], _on).v; p.P.at(_on.s, _on); if (_on.x < -8.6 || _on.x > 7.6 || Math.abs(_on.z) > FAR_Z + 4) continue;
+    const e = out[n] || (out[n] = {}); n++; e.x = _on.x; e.z = _on.z; e.yaw = _on.yaw; e.v = v * _on.g; e.hl = p.van ? VAN.h + .05 : p.V.half[1] + .1; e.hw = p.van ? VAN.W + .04 : p.V.half[0] + .06;
+  } return n;
+}
+
 /** For the rest of the game: who is out now. at(t) -> [{ kind, brand, act, x, y, z, yaw, speed, length, width, courier }]; courier = { x, y, z, yaw } on foot, or null while riding or driving. */
 export const DELIVERIES = {
   at(t) {
-    const L = active(t).slice(), T = shift.slice();
+    const L = here(t).slice(), T = shift.slice();
     return L.map((p, i) => { const o = {}, u = T[i], v = p.D.at(u, o).v; p.P.at(o.s, o); let courier = null; if (seated(p, u) > .5) { const c = onFoot(p, u, {}); courier = { x: c.x, y: CURB, z: c.z, yaw: c.yaw }; } return { kind: p.kind, brand: BRAND[p.brand].name, act: p.act, x: o.x, y: 0, z: o.z, yaw: o.yaw, speed: v * o.g, length: p.van ? VAN.h * 2 : p.V.half[1] * 2, width: p.van ? VAN.W * 2 : p.V.half[0] * 2, courier }; }).filter((e) => Math.abs(e.z) < FAR_Z);
   },
 };
 
 // ═════════════════════════ ON STAGE ═════════════════════════
-const hash = (a, b) => { let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
 
 export function build(ctx) {
   const { scene, low, movers, paintMat } = ctx, { art, tex } = artwork(), NEAR = low ? 20 : 34, CAP = 4;
@@ -800,15 +813,15 @@ export function build(ctx) {
   const C = Math.cos(.34), S = Math.sin(.34), gripQ = [qt().setFromRotationMatrix(M.makeBasis(v3().set(0, C, S), v3().set(0, S, -C), v3().set(-1, 0, 0))), qt().setFromRotationMatrix(M.makeBasis(v3().set(0, -C, -S), v3().set(0, S, -C), v3().set(1, 0, 0)))], toWrist = [0, .030 * C + .085 * S, .030 * S - .085 * C];
 
   /** Where the eyes go: planned looks first, otherwise a glance about every few seconds. */
-  const gaze = (p, t) => { let y = 0, busy = 0; for (const g of p.glances) { const w = ss(g.t, g.t + g.d * .34, t) * (1 - ss(g.t + g.d * .62, g.t + g.d, t)); y += g.y * w; busy = Math.max(busy, w); } const k = Math.floor(t / 4.2), u = t / 4.2 - k, r = hash(k, p.seed); if (r < .5) y += (hash(k, p.seed + 7) - .5) * 1.5 * ss(0, .17, u) * (1 - ss(.60, .92, u)) * (1 - busy); return y; };
+  const gaze = (p, t) => { let y = 0, busy = 0; for (const g of p.glances) { const w = ss(g.t, g.t + g.d * .34, t) * (1 - ss(g.t + g.d * .62, g.t + g.d, t)); y += g.y * w; busy = Math.max(busy, w); } const k = Math.floor(t / 4.2), u = t / 4.2 - k, r = hash(k, p.seed); if (r < p.nosy) y += (hash(k, p.seed + 7) - .5) * 1.5 * ss(0, .17, u) * (1 - ss(.60, .92, u)) * (1 - busy); return y; };
 
   function seat(p, t, rig) { // fills `ride`, in the street
     const V = p.V, F = p.kind === 'bicycle', B = ride, J = rig.J, phi = (read(p.crank, p, t) % 1) * TAU, push = F ? read(p.push, p, t) : 0, lean = f.lean, small = rig === rigs.woman ? .06 : 0; let down = 0, sd = 1; for (const d of p.feet) { const w = ss(d.a, d.a + .6, t) * (1 - ss(d.b, d.b + .7, t)); if (w > down) { down = w; sd = d.side; } }
-    let ph = 0; for (const d of p.phone) ph = Math.max(ph, ss(d.a, d.a + .8, t) * (1 - ss(d.b, d.b + .8, t))); const y = gaze(p, t) * (1 - ph * .8), sway = Math.sin(t * .83 + p.seed) * .5 + Math.sin(t * .37 + p.seed * 2) * .5, sn = Math.sin(phi) * push, cs = Math.cos(phi) * push, acc = read(p.acc, p, t);
-    hp.set(V.hip[0] + sd * V.drop[0] * down + .008 * sway - .010 * sn, V.hip[1] + V.drop[1] * down, V.hip[2] + V.drop[2] * down); euler(B.pq, V.pose[0] + small + .05 * push - .10 * down, .05 * cs, -.045 * sn - lean * .25);
+    let ph = 0; for (const d of p.phone) ph = Math.max(ph, ss(d.a, d.a + .8, t) * (1 - ss(d.b, d.b + .8, t))); const y = gaze(p, t) * (1 - ph * .8), sway = (Math.sin(t * .83 + p.seed) * .5 + Math.sin(t * .37 + p.seed * 2) * .5) * p.loose, sn = Math.sin(phi) * push, cs = Math.cos(phi) * push, acc = read(p.acc, p, t);
+    hp.set(V.hip[0] + sd * V.drop[0] * down + .008 * sway - .010 * sn, V.hip[1] + V.drop[1] * down, V.hip[2] + V.drop[2] * down); euler(B.pq, V.pose[0] + small + p.stoop * .4 + .05 * push - .10 * down, .05 * cs, -.045 * sn - lean * .25);
     B.pel.set(0, rig.up, 0).applyQuaternion(B.pq).add(hp).applyMatrix4(MB); B.pq.premultiply(qM);
-    const br = .010 * Math.sin(t * 1.7 + p.seed), base = V.pose[0] + V.pose[1] + V.pose[2] + small - .10 * down;
-    euler(B.sp, V.pose[1] - .02 * acc + .04 * ph, .06 * y, .030 * sn - .015 * sway); euler(B.ch, V.pose[2] - br + .05 * ph, .17 * y - .04 * cs, .030 * sn - lean * .2 - .02 * sway); euler(B.nk, -base * .42 + br + .14 * ph, .34 * y, -lean * .15); euler(B.hd, -base * .46 + .06 + .26 * ph + .02 * sway, .46 * y, -lean * .3 + .03 * y);
+    const br = .010 * Math.sin(t * 1.7 + p.seed), base = V.pose[0] + V.pose[1] + V.pose[2] + small + p.stoop * .7 - .10 * down;
+    euler(B.sp, V.pose[1] + p.stoop * .3 - .02 * acc + .04 * ph, .06 * y, .030 * sn - .015 * sway); euler(B.ch, V.pose[2] - br + .05 * ph, .17 * y - .04 * cs, .030 * sn - lean * .2 - .02 * sway); euler(B.nk, -base * .42 + br + .14 * ph, .34 * y, -lean * .15); euler(B.hd, -base * .46 + .06 + .26 * ph + .02 * sway, .46 * y, -lean * .3 + .03 * y);
     for (let i = 0; i < 2; i++) { // hands
       const s = i ? -1 : 1, g = V.grip; a1.set(s * g[0], g[1], g[2]).applyMatrix4(MS); a2.set(toWrist[0], toWrist[1], toWrist[2]).applyQuaternion(qS); B.tip[i].copy(a1).add(a2); B.tq[i].copy(qS).multiply(gripQ[i]);
       if (i === 1 && ph > 0) { const tap = .012 * Math.max(0, Math.sin(t * 5.1)) * ss(.3, .7, Math.sin(t * 1.1) * .5 + .5); a2.set(V.phone[0] - .045, V.phone[1] + .125 + tap + .05 * Math.sin(PI * ph), V.phone[2] - .085); B.tip[i].lerp(a2, ph); euler(q1, .55, .25, 0).multiply(gripQ[i]); B.tq[i].slerp(q1, ph); }
@@ -848,8 +861,8 @@ export function build(ctx) {
     let who = ride;
     if (off > 0) {
       onFoot(p, t, f); ap.set(f.x, CURB, f.z); euler(aq, 0, f.yaw, 0); const w = p.walk; rig.sample(clipA, 'stand', t / rig.clips.stand.dur);
-      if (!w.bag && t > w.door[0]) { rig.sample(clipB, 'wait', (t - w.door[0]) / rig.clips.wait.dur); W6.fill(ss(w.door[0], w.door[0] + .6, t)); blend(clipA, clipA, clipB, W6); } // begins in the standing pose, so the weight shifts from there
-      if (!w.bag) { const m = ss(w.door[0] + 1.5, w.door[0] + 2.3, t) * (1 - ss(w.door[0] + 1.5 + rig.clips.watch.dur, w.door[0] + 2.3 + rig.clips.watch.dur, t)); if (m > 0) { rig.sample(clipB, 'watch', clamp((t - w.door[0] - 1.5) / rig.clips.watch.dur, 0, .999)); W6.fill(m); blend(clipA, clipA, clipB, W6); } }
+      if (!w.bag && t > w.door[0]) { rig.sample(clipB, p.idle, (t - w.door[0]) / rig.clips[p.idle].dur); W6.fill(ss(w.door[0], w.door[0] + .6, t)); blend(clipA, clipA, clipB, W6); } // begins in the standing pose, so the weight shifts from there
+      if (!w.bag) { const m = ss(w.door[0] + 1.5, w.door[0] + 2.3, t) * (1 - ss(w.door[0] + 1.5 + rig.clips[p.peek].dur - .8, w.door[0] + 1.5 + rig.clips[p.peek].dur, t)); if (m > 0) { rig.sample(clipB, p.peek, clamp((t - w.door[0] - 1.5) / rig.clips[p.peek].dur, 0, .999)); W6.fill(m); blend(clipA, clipA, clipB, W6); } }
       if (f.w > 0) { rig.sample(clipB, 'walk', f.d / rig.stride); W6.fill(ss(0, 1, f.w)); blend(clipA, clipA, clipB, W6); }
       let hold = 0, lift = 0; if (w.bag) { hold = ss(w.r0, w.r1, t) * (1 - ss(w.q0, w.q1, t)); lift = ss(w.l0, w.l1, t) * (1 - ss(w.p0, w.p1, t)); }
       const bend = hold * (1 - lift), look = gaze(p, t) * (1 - hold * .5) * (1 - f.w * .4); // bend to the bag; lean back a little once it hangs on the arms
@@ -871,12 +884,25 @@ export function build(ctx) {
 
   crowdAt(0); // work out who is on foot now, behind the loading bar, not in the first frame of play
 
+  // ---------------------------------------------------------------- others on the road
+  const mo = {}, hz = new Map();
+  /** They brake for you, for anybody in the road and for a car that stands where it should not; and they tell people that they are coming. */
+  function mind(p, u, dt, cam) {
+    p.D.at(u, mo); const v = mo.v; p.P.at(mo.s, mo); const hl = p.van ? VAN.h : p.V.half[1], hw = p.van ? VAN.W : p.V.half[0], yaw = mo.g < 0 ? mo.yaw + PI : mo.yaw, sn = Math.sin(yaw), cs = Math.cos(yaw), x = mo.x, z = mo.z;
+    if (Math.abs(z - cam.z) > 80 || Math.abs(x - cam.x) > 80) { p.hold = Math.max(0, p.hold - dt * .5); p.rate = 1; return; } if (!p.van && seated(p, u) > 0) { p.rate = 1; return; }
+    let g = 99; const see = (o, r, l, w) => { const dx = o.x - x, dz = o.z - z, f = dx * sn + dz * cs; if (f <= 0 || f > 22 + l) return; let a = r, b = r; if (l) { const c = Math.abs(Math.cos(o.yaw - yaw)), s = Math.abs(Math.sin(o.yaw - yaw)); a = l * c + w * s; b = l * s + w * c; } if (Math.abs(dx * cs - dz * sn) < hw + b + (l ? .06 : .16)) g = Math.min(g, Math.max(0, f - hl - a)); };
+    const P = ctx.player, crowd = ctx.crowd && ctx.crowd.list, cars = ctx.traffic && ctx.traffic.cars; if (P && P.on && !P.inside) see(P, .3, 0, 0);
+    if (crowd) for (const w of crowd) if (w.x !== undefined && w.body && !w.body.pin && Math.abs(w.z - z) < 24 && Math.abs(w.x - x) < 24) see(w, .26, 0, 0); if (cars) for (const c of cars) if ((c.odd || p.hold > .1) && Math.abs(c.z - z) < 30 && Math.abs(c.x - x) < 30) see(c, 0, c.len / 2, c.hw);
+    const most = Math.sqrt(2 * 3.4 * Math.max(0, g - 1.1)), want = v > .1 ? Math.min(p.hold > .05 ? 1.3 : 1, most / v) : 1; p.rate += clamp(want - p.rate, -4.5 * dt, 1.4 * dt); p.hold = Math.max(0, p.hold + (1 - p.rate) * dt); if (p.hold === 0 && p.rate > 1) p.rate = 1;
+    const now = v * p.rate; if ((now > .4 || p.hold > .1) && ctx.hazards) { let h = hz.get(p); if (!h) { if (hz.size > 12) hz.clear(); hz.set(p, h = { x: 0, z: 0, yaw: 0, v: 0, hl, hw, mine: false }); } h.x = x; h.z = z; h.yaw = yaw; h.v = now; h.mine = p.hold < .1; ctx.hazards.push(h); }
+  }
+
   // ---------------------------------------------------------------- every frame
   let frames = 0;
   ctx.tick((t, dt, camera) => {
     if (frames < 2) { frames++; return; } // the city's own shadow map is drawn on the first frame; stay out of it
     for (const p of parts) for (const m of p.m) if (m) m.count = 0;
-    active(t); let row = 0; for (let i = 0; i < live.length; i++) { if (live[i].van) draw(live[i], shift[i], 0, camera.position); else if (row < CAP) draw(live[i], shift[i], row++, camera.position); }
+    here(t); for (let i = 0; i < live.length; i++) mind(live[i], shift[i], clamp(dt, 0, .1), camera.position); let row = 0; for (let i = 0; i < live.length; i++) { if (live[i].van) draw(live[i], shift[i], 0, camera.position); else if (row < CAP) draw(live[i], shift[i], row++, camera.position); }
     if (row) bones.needsUpdate = true;
     for (const p of parts) for (const m of p.m) if (m) { m.visible = m.count > 0; if (m.visible) m.instanceMatrix.needsUpdate = true; }
     // Work out what comes next while nothing depends on it yet, one window per frame.
@@ -885,7 +911,7 @@ export function build(ctx) {
 
   const s1 = {}, s2 = {};
   movers.push((t, q, r) => {
-    const L = active(t); for (let i = 0; i < L.length; i++) {
+    const L = here(t); for (let i = 0; i < L.length; i++) {
       const p = L[i], u = shift[i]; p.D.at(u, s1); p.P.at(s1.s, s1); const dx = q.x - s1.x, dz = q.z - s1.z; if (dx * dx + dz * dz < 9) {
         const c = Math.cos(s1.yaw), s = Math.sin(s1.yaw), hw = p.van ? VAN.W + .02 : p.V.half[0], hl = p.van ? VAN.h + .02 : p.V.half[1], a = dx * c - dz * s, b = dx * s + dz * c, ox = hw + r - Math.abs(a), oz = hl + r - Math.abs(b); // a: to its left, b: ahead
         if (ox > 0 && oz > 0) { const da = ox < oz ? (a < 0 ? -ox : ox) : 0, db = ox < oz ? 0 : (b < 0 ? -oz : oz); q.x += da * c + db * s; q.z += -da * s + db * c; }

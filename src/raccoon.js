@@ -379,13 +379,18 @@ class Rig {
   world(n) { const i = ID[n]; if (!this.c[i]) { const b = BONES[i]; this.c[i] = { p: this.at(n), q: b.parent == null ? this.q[i].clone() : this.world(b.parent).q.clone().multiply(this.q[i]) }; } return this.c[i]; }
   set(n, q) { this.q[ID[n]].copy(q); }
   setWorld(n, q) { this.q[ID[n]].copy(this.world(BONES[ID[n]].parent).q).invert().multiply(q); }
-  /** Two-bone reach: a -> b -> c, c lands on target, the middle joint points toward pole. h0 = hinge axis in the rest pose. */
-  reach(a, b, c, target, pole, h0) {
+  /** Two-bone reach: a -> b -> c, c lands on target, the middle joint points toward pole. h0 = hinge axis in the rest pose. share = how much of a's twist the middle joint takes over. */
+  reach(a, b, c, target, pole, h0, share = 0) {
     const A0 = v3(sub(BONES[ID[b]].pos, BONES[ID[a]].pos)), B0 = v3(sub(BONES[ID[c]].pos, BONES[ID[b]].pos)), A = A0.length(), B = B0.length(), pa = this.at(a), d = target.clone().sub(pa);
     const L = clamp(d.length(), .06, (A + B) * .998); if (d.lengthSq() < 1e-8) d.set(0, -1, 0); d.normalize();
     const u = pole.clone().addScaledVector(d, -pole.dot(d)); if (u.lengthSq() < 1e-6) u.set(1, 0, 0).addScaledVector(d, -d.x); u.normalize();
     const cs = clamp((A * A + L * L - B * B) / (2 * A * L), -1, 1), d1 = d.clone().multiplyScalar(cs).addScaledVector(u, Math.sqrt(1 - cs * cs)), d2 = d.clone().multiplyScalar(L).addScaledVector(d1, -A), n = new THREE.Vector3().crossVectors(d, u);
-    this.setWorld(a, basis(d1, n).multiply(basis(A0, h0).invert())); this.setWorld(b, basis(d2, n).multiply(basis(B0, h0).invert()));
+    const qa = basis(d1, n).multiply(basis(A0, h0).invert());
+    if (share) { // the plain swing without any twist; near a half turn, where there is no shorter way round, it fades out
+      const w = this.world(BONES[ID[a]].parent).q, free = w.clone().multiply(new THREE.Quaternion().setFromUnitVectors(A0.clone().normalize(), d1.clone().applyQuaternion(w.clone().invert()).normalize()));
+      qa.slerp(free, share * ss(.15, .55, Math.abs(qa.dot(free))));
+    }
+    this.setWorld(a, qa); this.setWorld(b, basis(d2, n).multiply(basis(B0, h0).invert()));
   }
   /** Put a loose thing at a point in model space. */
   place(n, p, q) { const i = ID[n], b = BONES[i], w = this.world(b.parent), iq = w.q.clone().invert(); this.m[i].copy(p).sub(w.p).applyQuaternion(iq).sub(v3(sub(b.pos, BONES[ID[b.parent]].pos))); this.q[i].copy(iq).multiply(q); }
@@ -415,6 +420,17 @@ const mirror = (p) => ({ root: [-p.root[0], p.root[1], p.root[2], p.root[3], -p.
 const shift = (p, y, z) => { const o = copy(p); for (const k of ['root', 'lf', 'rf', 'lh', 'rh']) { if (k[1] === 'h' && o[k][14] > .5) continue; o[k][1] += y; o[k][2] += z; } return o; };
 
 const ANK = ANKLE[1];
+/** Keeps a wrist out of the body, however it is bent: measured against the fattest of the four, dressed, plus the thickness of the paw. k = 0..1. */
+function outside(rig, t, k) {
+  if (k <= 0) return;
+  for (const [n, lo, hi] of [['root', .20, .42], ['spine', .34, .50], ['chest', .42, .60]]) {
+    const w = rig.world(n), o = BONES[ID[n]].pos, q = t.clone().sub(w.p).applyQuaternion(w.q.clone().invert()), y = q.y + o[1], z = q.z + o[2]; if (y <= lo || y >= hi) continue;
+    const [wd, zf, zb, pw] = TORSO(y), g = .26 * bell(y - .325, .115), A = wd * (1 + g) + .030, B = (z > 0 ? zf * (1 + 1.9 * g) : -zb * (1 + .4 * g)) + .030;
+    const d = ((Math.abs(q.x) / A) ** pw + (Math.abs(z) / B) ** pw) ** (1 / pw); if (d >= 1) continue;
+    const m = 1 + (1 / Math.max(d, .4) - 1) * k * ss(lo, lo + .05, y) * ss(hi, hi - .05, y);
+    q.x *= m; q.z = z * m - o[2]; t.copy(q.applyQuaternion(w.q).add(w.p));
+  }
+}
 function solve(rig, p) {
   const [x, y, z, rx, ry, rz] = p.root; rig.m[0].set(x, y, z).sub(v3(BONES[0].pos));
   rig.set('root', eul(rx, ry, rz)); rig.set('spine', eul(...p.spine)); rig.set('chest', eul(...p.chest));
@@ -427,7 +443,7 @@ function solve(rig, p) {
     rig.set(k + 'Ear', eul(-ear * .9, 0, -s * ear * .45)); rig.set(k + 'Lid', eul(clamp(lid, -.45, 1) * 1.12)); rig.set(k + 'Brow', eul(0, 0, s * ang)); rig.m[ID[k + 'Brow']].y = up * .010;
     const h = p[k + 'h'], hs = clamp(h[14]), vec = (i) => new THREE.Vector3(h[i] * s, h[i + 1], h[i + 2]), mixed = (v) => v.clone().lerp(v.clone().applyQuaternion(chest.q), hs);
     const m = vec(0), t = m.clone().lerp(m.clone().sub(c0).applyQuaternion(chest.q).add(chest.p), hs);
-    rig.reach(k + 'UpperArm', k + 'ForeArm', k + 'Hand', t, mixed(vec(11)), new THREE.Vector3(1, 0, 0));
+    outside(rig, t, hs); rig.reach(k + 'UpperArm', k + 'ForeArm', k + 'Hand', t, mixed(vec(11)), new THREE.Vector3(1, 0, 0), .45);
     rig.setWorld(k + 'Hand', basis(mixed(vec(3)), mixed(vec(6))).multiply(basis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(-s, 0, 0)).invert()));
     const g = h[9], pt = h[10]; rig.set(k + 'Fingers', eul(0, 0, -s * g * 1.75)); rig.set(k + 'Index', eul(0, 0, -s * g * (1 - pt) * 1.75)); rig.set(k + 'Thumb', eul(0, -s * g * .75, -s * g * .20));
     const [fx, fy, fz, pitch, yaw, toe, splay] = p[k + 'f'], piv = (pitch < 0 ? HEEL : BALL) - ANKLE[2], cp = Math.cos(pitch), sp = Math.sin(pitch), dz = ANK * sp - piv * cp + piv;
@@ -539,9 +555,9 @@ function sneak(t) {
 function gallop(t) {
   const G = { stride: .78, off: .28, lift: .055, push: .8, strike: .1 }, w = TAU * t, flex = Math.cos(w - .55), bob = Math.sin(2 * w + .3);
   return {
-    root: [0, .212 + .012 * bob, -.115, 1.30 + .17 * Math.sin(w + .5), 0, .03 * Math.sin(w)], spine: [.08 + .24 * flex, 0, .02 * Math.sin(w)], chest: [.06 + .16 * flex - .10 * Math.sin(w + .5), 0, 0],
+    root: [0, .200 + .012 * bob, -.115, 1.30 + .17 * Math.sin(w + .5), 0, .03 * Math.sin(w)], spine: [.08 + .24 * flex, 0, .02 * Math.sin(w)], chest: [.06 + .16 * flex - .10 * Math.sin(w + .5), 0, 0],
     head: [.05 + .07 * Math.sin(w + 1.2), 0, 0], face: [.12, .55 + .10 * bob, .55 - .10 * bob, 0, 0, .1, .12],
-    lf: foot(.070, -.105, step(t - .08, G), { yaw: .10 }), rf: foot(.070, -.105, step(t, G), { yaw: .10 }), lh: paw(.066, .135, step(t - .55, G)), rh: paw(.066, .135, step(t - .45, G)),
+    lf: foot(.070, -.105, step(t - .08, G), { yaw: .10 }), rf: foot(.070, -.105, step(t, G), { yaw: .10 }), lh: paw(.066, .116, step(t - .55, G)), rh: paw(.066, .116, step(t - .45, G)),
     tx: [-.02, .02, .05, .08, .10, .10].map((v, i) => v + .17 * Math.sin(w - .6 - i * .75)), ty: TAIL.map((_, i) => .05 * Math.sin(w - i * .6)),
   };
 }
@@ -549,7 +565,7 @@ function prowl(t) {
   const G = { stride: .31, off: .66, lift: .034, push: .55, strike: .15 }, w = TAU * t, S = Math.sin(w), C = Math.cos(w);
   return {
     root: [.012 * S, .206 + .004 * Math.cos(2 * w), -.110, 1.30, .05 * C, .08 * S], spine: [.08, 0, .10 * C], chest: [.08 + .02 * Math.cos(2 * w - 1), -.06 * S, .06 * C], head: [.16 + .05 * Math.sin(2 * w), .10 * Math.sin(w - .8), .03 * S], face: [0, .10 + .06 * S, .10 - .06 * S, .10, .10, 0, .10],
-    lf: foot(.072, -.115, step(t - .5, G), { yaw: .14 }), rf: foot(.072, -.115, step(t, G), { yaw: .14 }), lh: paw(.072, .140, step(t - .75, G)), rh: paw(.072, .140, step(t - .25, G)),
+    lf: foot(.072, -.115, step(t - .5, G), { yaw: .14 }), rf: foot(.072, -.115, step(t, G), { yaw: .14 }), lh: paw(.072, .130, step(t - .75, G)), rh: paw(.072, .130, step(t - .25, G)),
     tx: [-.34, -.04, .20, .34, .34, .28].map((v, i) => v + .035 * Math.sin(2 * w - i * .6)), ty: TAIL.map((_, i) => -.15 * Math.sin(w - .5 - i * .55)),
   };
 }
@@ -574,15 +590,23 @@ const LOOKR = on(STAND, { root: [-.012, .279, -.010, .05, -.10, -.04], spine: [.
 const LOOKUP = on(STAND, { head: [-.42, .25, .10], chest: [-.16, 0, -.02], face: [.10, .1, .1, -.25, -.25, .8, -.1] });
 
 // Hauled up over a rim (its line at y .85, z .10): belly on the edge, feet scrabbling at the side, arms deep in the bin.
-function rummage(t) {
+function rummage(t) { // the belly lies on the edge, it does not sink into it
   const w = TAU * t, D = 5, d = TAU * D * t, dip = .5 - .5 * Math.cos(w), peep = bell(t - .72, .07), yaw = .25 * Math.sin(w) + .75 * peep;
-  const arm = (q) => H([.075 + .030 * Math.sin(q * .5 + 1) ** 2, .690 + .050 * Math.sin(q) - .030 * dip, .235 + .045 * Math.cos(q)], [-.10, -.95, .15 + .45 * Math.cos(q)], [-.25, -.15 - .3 * Math.cos(q), -.9], { g: .45 + .35 * Math.sin(q), pole: [1, .35, -.4], hs: 0 });
-  const kick = (q) => { const k = Math.max(0, Math.sin(q)) ** 2; return F(.070, -.060 - .050 * k, { y: .560 + .050 * k, pitch: -.95 + .8 * k, toe: 0, yaw: .15, splay: .5 }); };
+  const arm = (q) => H([.075 + .030 * Math.sin(q * .5 + 1) ** 2, .715 + .050 * Math.sin(q) - .030 * dip, .235 + .045 * Math.cos(q)], [-.10, -.95, .15 + .45 * Math.cos(q)], [-.25, -.15 - .3 * Math.cos(q), -.9], { g: .45 + .35 * Math.sin(q), pole: [1, .35, -.4], hs: 0 });
+  const kick = (q) => { const k = Math.max(0, Math.sin(q)) ** 2; return F(.070, -.060 - .050 * k, { y: .593 + .050 * k, pitch: -.95 + .8 * k, toe: 0, yaw: .15, splay: .5 }); };
   return {
-    root: [.010 * Math.sin(d / 2), .862 + .010 * Math.sin(d), -.050 + .010 * dip, 1.22 + .16 * dip - .22 * peep, .06 * Math.sin(w), .07 * Math.sin(2 * w)], spine: [.18 + .10 * dip, 0, .06 * Math.sin(2 * w)], chest: [.16 + .12 * dip - .22 * peep, .10 * Math.sin(d), 0],
+    root: [.010 * Math.sin(d / 2), .895 + .010 * Math.sin(d), -.050 + .010 * dip, 1.22 + .16 * dip - .22 * peep, .06 * Math.sin(w), .07 * Math.sin(2 * w)], spine: [.18 + .10 * dip, 0, .06 * Math.sin(2 * w)], chest: [.16 + .12 * dip - .22 * peep, .10 * Math.sin(d), 0],
     head: [.75 + .30 * dip + .06 * Math.sin(d) - 1.0 * peep, yaw, .08 * Math.sin(2 * w)], face: [.12, .25, .25, .05 - .3 * peep, .05 - .3 * peep, .3 * peep, .12], lh: arm(d), rh: arm(d + PI), lf: kick(3 * w), rf: kick(3 * w + PI),
     tx: [.70, .20, -.05, -.20, -.30, -.10].map((v, i) => v + .10 * Math.sin(2 * w - i * .6)), ty: TAIL.map((_, i) => .20 * Math.sin(2 * w - i * .55)),
   };
+}
+/** The same bin, but something good lies right at the bottom: head down, both feet in the air, then up for breath on the other side. */
+function dive(t) {
+  const p = rummage(t), w = TAU * t, deep = ss(.10, .28, t) * ss(.60, .48, t), q = TAU * 6 * t;
+  p.root[1] += .012 * deep; p.root[3] += .14 * deep; p.head[1] *= -1; p.head[0] += .12 * deep; p.root[4] *= -1;
+  for (const [k, o] of [['lf', 0], ['rf', PI]]) { const kick = Math.sin(q + o); p[k][1] += deep * (.070 + .030 * kick); p[k][2] -= deep * (.070 + .030 * kick); p[k][3] = lerp(p[k][3], .5 + .3 * kick, deep); p[k][5] = Math.max(0, p[k][3]) * .5; }
+  for (let i = 0; i < 6; i++) { p.ty[i] += .16 * deep * Math.sin(q / 2 - i * .5); p.tx[i] += .05 * Math.sin(w * 3 - i * .4); }
+  return p;
 }
 // Crouched at a bag: grip, lean back, tug, tug, and nose in again. The bag's skin is at z .27, y .16 to .30.
 const BAG = on(FOUR, { root: [0, .165, -.040, .62, 0, 0], spine: [.20, 0, 0], chest: [.10, 0, 0], head: [.42, .10, .05], face: [.05, .2, .2, .08, .08, 0, .20], lf: F(.095, -.010, { yaw: .45, splay: .7 }), rf: F(.100, -.030, { yaw: .5, splay: .7 }), lh: H([.055, .235, .245], [-.35, -.10, 1], [-.85, -.35, -.25], { g: .8, hs: 0, pole: [1, .2, -.4] }), rh: H([.060, .210, .245], [-.35, -.10, 1], [-.85, -.35, -.25], { g: .8, hs: 0, pole: [1, .2, -.4] }), tx: [.05, .1, .2, .3, .3, .2] });
@@ -620,6 +644,13 @@ const CURL = {
   lh: H([.115, .030, .110], [-.75, -.05, .65], [0, -1, 0], { g: .3, hs: 0, pole: [1, .3, -.6] }), rh: H([-.010, .030, .150], [-.85, -.05, .5], [0, -1, 0], { g: .3, hs: 0, pole: [1, .3, -.6] }),
   lf: F(.050, -.010, { yaw: .5, splay: 1 }), rf: F(.130, -.020, { yaw: .3, splay: 1 }), tx: [-.36, .20, .12, .02, .02, .02], ty: [-.70, -.68, -.56, -.46, -.38, -.30],
 };
+
+// ───────────────────────── small habits ─────────────────────────
+const BRACE = on(STAND, { root: [0, .258, -.014, .20, 0, 0], spine: [.08, 0, 0], chest: [.04, 0, 0], head: [.12, 0, 0], face: [0, .5, .5, .9, .9, 0, .1], lh: H([.196, .372, .070], [.25, -.85, .45], [-.9, -.3, 0], { g: .15 }), rh: H([.196, .372, .070], [.25, -.85, .45], [-.9, -.3, 0], { g: .15 }), lf: F(.074, -.008, { splay: .5 }), rf: F(.088, .030, { yaw: .42, splay: .5 }), ty: [0, 0, 0, 0, 0, 0] });
+const GAPE = on(STAND, { root: [.008, .282, -.016, -.06, .04, .03], spine: [-.05, 0, .04], chest: [-.12, .04, .05], head: [-.36, .10, .14], face: [1, .55, .55, 1, 1, .5, -.1], lh: H([.085, .600, .200], [-.55, .60, -.10], [-.35, -.10, -.93], { g: .25, pole: [1, -.7, 0] }), rh: H([.235, .670, -.005], [.45, .88, -.10], [-.5, .2, .84], { g: .75, pole: [1, -.6, -.4] }), tx: [-.30, .10, .45, .50, .35, .20] });
+const ITCHY = on(STAND, { root: [-.006, .276, -.004, -.04, -.04, -.03], spine: [-.04, 0, 0], chest: [-.03, 0, .02], head: [-.02, -.18, -.14], face: [.08, .2, .1, .62, .50, .1, -.15], lh: H([.082, .372, .140], [-.92, -.28, .10], [.05, .08, -1], { g: .45, pole: [1, -.1, -.4] }) });
+const BOWDOWN = on(FOUR, { root: [0, .226, -.120, 1.50, 0, 0], spine: [-.02, 0, 0], chest: [.02, 0, 0], head: [-.25, .06, 0], face: [.55, .45, .45, .95, .95, .2, 0], lh: GH(.092, .205), rh: GH(.096, .212), tx: [.55, .35, .10, -.05, -.10, -.10] });
+const LEGBACK = on(FOUR, { root: [.012, .212, -.082, 1.22, .04, -.04], head: [-.10, -.10, .05], face: [.10, .1, .1, .55, .55, 0, 0], lf: F(.082, -.305, { y: .012, pitch: 1.0, toe: .7, yaw: .10 }) });
 
 // ───────────────────────── one-shots that travel or carry ─────────────────────────
 const OUT = .75; // climbOut ends, and climbIn begins, this far in front of the bin's middle
@@ -715,6 +746,15 @@ const CLIPS = {
     if (t < .38) return; const c = rig.world('chest'), a = between(rig, .050, .010), h = v3([0, .428, .134]).sub(v3(BONES[ID.chest].pos)).applyQuaternion(c.q).add(c.p); rig.place('loot', a.lerp(h, ss(.42, .58, t)), c.q.clone().multiply(eul(0, 0, .10)));
   } }),
   carry: clip(32, .62, (t) => { const p = upright(t, CARRYG, () => HUGL, () => HUGR); p.head = [.02, .28 * Math.sin(TAU * t), .05 * Math.sin(TAU * t - .4)]; p.face = [.08, .15, .15, .10, .10, .1, .15]; return p; }, { travel: CARRYG.stride, post: (rig) => holdLoot(rig) }),
+  // Added later; everything above keeps its place.
+  rummageB: clip(72, 3.2, dive),
+  shake: clip(56, 1.3, [[0, STAND], [.16, BRACE], [.80, BRACE], [1, STAND]], { once: true, lag: .01, layer(p, t) { // wet dog, from the ears down to the tail
+    const at = (d) => ss(.12 + d, .26 + d, t) * ss(.86, .66 + d, t), w = TAU * 11 * t; p.head[2] += .42 * at(0) * Math.sin(w); p.head[1] += .10 * at(0) * Math.sin(w + 1); p.chest[1] += .16 * at(.04) * Math.sin(w - .7); p.spine[1] += .10 * at(.06) * Math.sin(w - 1.2); p.root[4] += .07 * at(.08) * Math.sin(w - 1.7);
+    p.face[1] += .35 * at(0) * Math.sin(w - .8); p.face[2] -= .35 * at(0) * Math.sin(w - .8); p.lh[2] += .012 * at(.05) * Math.sin(w - 1); p.rh[2] -= .012 * at(.05) * Math.sin(w - 1); for (let i = 0; i < 6; i++) p.ty[i] += .16 * at(.08) * Math.sin(w - 2 - i * .7);
+  } }),
+  yawn: clip(56, 3.0, [[0, STAND], [.14, on(STAND, { head: [.10, 0, -.04], face: [.10, .1, .1, .45, .45, 0, 0] })], [.38, GAPE], [.60, on(GAPE, { head: [-.42, .06, .18], root: [.010, .287, -.020, -.09, .04, .04] })], [.76, on(STAND, { head: [.12, 0, .04], face: [.10, .2, .2, .7, .7, 0, 0] })], [.86, on(STAND, { head: [.02, 0, 0], face: [.18, .1, .1, .25, .25, 0, 0] })], [1, STAND]], { once: true, layer(p, t) { const k = ss(.36, .46, t) * ss(.64, .54, t), q = Math.sin(TAU * 14 * t); p.rh[0] += .003 * k * q; p.head[2] += .010 * k * q; p.face[0] -= .10 * bell(t - .84, .02) - .10 * bell(t - .89, .02); } }),
+  scratchBelly: clip(64, 2.6, () => ITCHY, { layer(p, t) { const k = 1 - .9 * bell(t - .52, .07), d = Math.sin(TAU * 8 * t); p.lh[1] += .016 * d * k; p.lh[0] += .010 * Math.sin(TAU * 2 * t); p.lh[9] += .22 * d * k; p.head[2] += .05 * Math.sin(TAU * t); p.head[0] -= .10 * bell(t - .52, .07); p.face[3] -= .3 * bell(t - .52, .07); p.face[4] -= .3 * bell(t - .52, .07); alive(p, t, { k: .7, blink: [.80], ears: [[.51, 0]] }); } }),
+  stretch: clip(56, 2.6, [[0, FOUR], [.12, on(FOUR, { root: [0, .200, -.112, 1.32, 0, 0], head: [.12, 0, 0], lh: GH(.086, .175, .4, .02) })], [.32, BOWDOWN], [.48, on(BOWDOWN, { head: [-.32, -.05, 0] })], [.62, on(FOUR, { root: [.004, .208, -.098, 1.28, 0, 0], head: [.05, 0, 0] })], [.74, LEGBACK], [.84, LEGBACK], [1, FOUR]], { once: true, lag: .02 }),
 };
 
 export const RACCOONS = Object.fromEntries(Object.entries(KIND).map(([name, K]) => [name, { bones: BONES, build: (lod) => build(K, lod), stride: WALK.stride, clips: CLIPS, cap: 24 }]));

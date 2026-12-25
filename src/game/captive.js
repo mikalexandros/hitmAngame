@@ -1,9 +1,12 @@
 // ABDUCTED. Three places to wake up in, each modelled, lit and animated in code:
 //   cell    smaller sister of the bunker: work the old lock loose, or somebody kicks the door in
 //   coffin  underground: shoot the lid, soil pours in, dig up and climb out, or run out of air
-//   van     closed loading bay with live cameras on the street where it stands; only free() opens it
+//   van     closed loading bay with a wall of monitors: the target of this round, live and from all round, and the street it stands in; only free() opens it
 //
-// const c = startCaptivity({ ctx, seed, kind, ammo, vanSpot:[x,z,yaw] })
+// const c = startCaptivity({ ctx, seed, kind, ammo, vanSpot:[x,z,yaw], target, targetKind })
+//   target      van only: () => ({ x, y, z, yaw, kind }) | null, where the living target is at this moment (y = the ground under them, may be
+//               left out). Eight monitors film them there, each from its own side. null: nobody to film, and then the same eight sides are
+//               shown of targetKind (a key of PEOPLE) in a studio, so what hangs there is never the wrong person.
 //   c.update(t, dt, camera, input)  moves the camera (position and quaternion) and everything in the room.
 //       input = { yaw, pitch  radians turned since the last frame, same signs as player.js (yaw + = left, pitch + = up)
 //                 press       true on the frame the struggle key or button goes down
@@ -16,8 +19,8 @@
 //   c.feeds(renderer, scene, reveal?)  call once a frame BEFORE the main render. Van only, does nothing elsewhere. The street must be
 //              visible for it: pass reveal(on) to show and hide it yourself, or leave it out and every top-level thing in the scene is
 //              shown for that one picture, except those with userData.off = true.
-//   c.feedCam  the street camera feeds() will use next (null outside the van). To see people and cars on the monitors, run the
-//              city ticks and crowd.draw(..., c.feedCam) with it, and sun.follow(vanSpot), before calling feeds().
+//   c.feedCam  the camera feeds() will use next (null outside the van). To see people and cars on the monitors, run the city
+//              ticks and crowd.draw(..., c.feedCam) with it, and sun.follow(c.feedCam.position.x, .z), before calling feeds().
 //   c.dispose()  hides the place again. It also hides itself once update() is no longer called.
 // warmCaptivity(ctx, kind) builds a place beforehand. buildVanExterior(ctx) is the van in the street, see the end.
 import * as THREE from 'three';
@@ -25,6 +28,8 @@ import { PAL, U } from '../style.js';
 import { Builder, rng, mix, ring } from '../kit.js';
 import { BUILDINGS, westLine, eastLine, groundY } from '../layout.js';
 import { interior, renderInto, mirrorFloor, beam, dust, CONCRETE, WOOD, RUSTY } from './room.js';
+
+let Studio = null; import('./bunker.js').then((m) => { Studio = m.Studio; }).catch((e) => console.error(e)); // only needed when there is nobody to film
 
 // ───────────────────────── small maths ─────────────────────────
 const PI = Math.PI, TAU = PI * 2, V3 = THREE.Vector3;
@@ -636,7 +641,12 @@ class Cell extends Stage {
 // ═════════════════════════ VAN, INSIDE ═════════════════════════
 // Local space: the van's nose is toward -z and the rear doors stand at +z. The rack with monitors covers the wall at -x.
 const BX = .88, BZ = 1.66, BH = 1.80;
-const SCREENS = [[-.66, .640, .34, .262], [-.10, .640, .52, .385], [.50, .640, .36, .275], [-.46, 1.150, .50, .370], [.13, 1.150, .36, .275], [.60, 1.150, .32, .245]];
+// [middle, underside, width, height] of the glass on the rack. The first eight watch the target, the small one at the bottom the street.
+const SCREENS = [[-.76, 1.150, .40, .303], [-.24, 1.150, .48, .364], [.28, 1.150, .40, .303], [.76, 1.150, .40, .303], [-.76, .640, .40, .303], [-.28, .640, .40, .303], [.23, .640, .46, .348], [.75, .640, .42, .318], [.76, .208, .24, .182]], PLACE = 8;
+// The ring round the target, one camera to a monitor: [bearing from the way they face (+ = their left), distance, height, lens, height it looks at].
+// Above: half right, front, half left, left. Below: right, half right from behind, back, half left from behind.
+const RING = [[-PI / 4, 2.5, 1.55, 40, 1.00], [0, 2.4, 1.50, 40, 1.05], [PI / 4, 2.5, 1.35, 40, 1.00], [PI / 2, 2.7, 1.45, 40, .95], [-PI / 2, 2.7, 1.30, 40, .95], [-PI * .75, 2.7, 1.75, 40, .96], [PI, 2.8, 1.60, 38, .94], [PI * .75, 2.7, 1.40, 40, .96]];
+const SWING = [0, .28, -.28, .5, -.5]; // how far a camera may step aside when something stands in its place
 // Street cameras: [distance, bearing from the van, height, lens, how far they pan]
 const VIEWS = [[15, .62, 7.4, 36, .16], [8.5, 2.5, 3.1, 52, .22], [27, -.52, 12.5, 25, .10], [6.2, -1.75, 1.25, 60, .20], [19, 3.45, 5.2, 30, .16], [4.6, 1.25, 4.4, 66, .18]];
 const inside = (x, z, pad) => { for (const b of Object.values(BUILDINGS)) { let d = -1e9; const P = b.poly; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); d = Math.max(d, ((p[1] - q[1]) * (x - p[0]) + (q[0] - p[0]) * (z - p[1])) / l); } if (d < pad) return true; } return false; };
@@ -648,8 +658,8 @@ void main(){
 #ifdef TUBE
   vec2 q=vUv-.5; vec2 u=vUv+q*dot(q,q)*.05; float t=mod(uTime,600.);
   vec3 c=vec3(texture2D(map,u+vec2(.0016,0.)).r,texture2D(map,u).g,texture2D(map,u-vec2(.0016,0.)).b); c=max(c,0.); c=c*1.7/(1.+c*1.25); float l=dot(c,vec3(.25,.65,.10));
-  c=mix(vec3(l),c,.55)*vec3(.86,1.,1.04)+vec3(.012,.020,.024); c*=.93+.07*sin(u.y*560.); c*=1.+.06*smoothstep(.90,1.,sin((u.y+t*.07+uSeed)*6.283));
-  c*=1.-smoothstep(.36,.62,length(q*vec2(.92,1.)))*.7; c*=uOn*(1.-uDip*.6); vec3 n=normalize(vN), v=normalize(-vP); c+=vec3(.10,.12,.15)*pow(1.-max(dot(n,v),0.),3.)*.5;
+  c=mix(vec3(l),c,.84)*vec3(.92,1.,1.03)+vec3(.012,.020,.024); c*=.93+.07*sin(u.y*560.); c*=1.+.06*smoothstep(.90,1.,sin((u.y+t*.07+uSeed)*6.283));
+  c*=1.-smoothstep(.42,.74,length(q*vec2(.92,1.)))*.6; c*=uOn*(1.-uDip*.6); vec3 n=normalize(vN), v=normalize(-vP); c+=vec3(.10,.12,.15)*pow(1.-max(dot(n,v),0.),3.)*.5;
 #else
   vec3 c=max(texture2D(map,vUv).rgb,0.)*1.25; vec3 g=mix(vec3(.30,.16,.12),vec3(.10,.14,.26),vUv.y); c=mix(g,c,uOn); vec2 q=abs(vUv-.5)*2.; c=mix(c,g*.5,smoothstep(.80,1.,max(q.x,q.y))*.7);
 #endif
@@ -661,8 +671,8 @@ class Van extends Stage {
       { pos: [.10, 1.70, -.75], color: mix(PAL.lamp, PAL.cream, .3), power: .26, range: 4, size: .08 },
       { pos: [-.40, 1.10, -.05], color: mix(PAL.glassBlue, PAL.steel, .55), power: .75, range: 3.6, dir: [1, .02, 0], cone: 1.45, size: .35 },
       { pos: [0, 1.5, 2.7], color: mix(PAL.lamp, PAL.cream, .3), power: 0, range: 7, dir: [0, -.10, -1], cone: 1.0, size: .4 }, { power: 0 }, { power: 0 }, { power: 0 }] });
-    const low = ctx.low, S = low ? [160, 122] : [288, 218], rt = (w, h) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: low ? 0 : 2 }); this.shell(); this.rack();
-    this.cams = SCREENS.map((s) => { const c = new THREE.PerspectiveCamera(40, s[2] / s[3], .3, 750); return c; }); this.rts = SCREENS.map(() => rt(...S)); this.wide = new THREE.PerspectiveCamera(46, 1.6, .3, 750); this.wrt = rt(low ? 320 : 640, low ? 200 : 400);
+    const low = ctx.low, S = low ? [208, 158] : [352, 266], rt = (w, h) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: low ? 0 : 2 }); this.shell(); this.rack();
+    this.cams = SCREENS.map((s) => { const c = new THREE.PerspectiveCamera(40, s[2] / s[3], .4, 750); return c; }); this.ring = RING.map(() => ({ on: false, t: 0, d: 0, off: 0 })); this.him = { on: false, x: 0, y: 0, z: 0, yaw: 0, t: 0, kind: null }; this.studio = null; this.rts = SCREENS.map(() => rt(...S)); this.wide = new THREE.PerspectiveCamera(46, 1.6, .3, 750); this.wrt = rt(low ? 320 : 640, low ? 200 : 400);
     this.glass = SCREENS.map(([x, y, w, h], i) => { const g = new THREE.PlaneGeometry(w, h, 10, 8), P = g.attributes.position; for (let k = 0; k < P.count; k++) { const u = P.getX(k) / w * 2, v = P.getY(k) / h * 2; P.setZ(k, .011 * (1 - u * u * .55 - v * v * .45)); } g.computeVertexNormals(); const m = new THREE.Mesh(g, screenMaterial(this.rts[i].texture, true)); m.position.set(x, y + .030 + h / 2, .134); m.material.uniforms.uSeed.value = i * .37; this.stand.add(m); return m; });
     this.doors = [1, -1].map((s) => this.door(s)); const w = this.street = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 3.5), screenMaterial(this.wrt.texture, false)); w.position.set(0, 1.28, BZ + 2.5); w.rotation.y = PI; w.visible = false; this.group.add(w);
     // Bullet marks: metal pushed inwards round a bright hole, each with its own shaft of street light.
@@ -698,10 +708,10 @@ class Van extends Stage {
       b.paint(PAL.ink).rect(-w / 2 - .004, bot - .002, w / 2 + .004, bot + h + .012, .128); b.paint(PAL.steel, { gloss: .45, k: .8 }); for (let k = 0; k < (i % 2 ? 2 : 3); k++) b.at({ x: W / 2 - .045 - k * .034, y: bot / 2, z: f, rx: PI / 2 }, () => b.lathe([[.0095, 0], [.0090, .010], [.0070, .012], [.001, .012]], 12)); b.paint(i === 2 ? PAL.ochre : PAL.copper, { glow: 1.3 }).box({ w: .007, h: .005, d: .004, x: -W / 2 + .035, y: bot / 2 - .002, z: f, ch: .001 });
       b.paint(PAL.ink); for (let k = 0; k < 4; k++) b.box({ w: .022, h: .003, d: .002, x: -W / 2 + .075 + k * .028, y: bot / 2 - .001, z: f, ch: .0008 });
     }));
-    // Signal box, power strip and the cables that hang between everything
-    b.paint(fr, { gloss: .3, k: 1.5 }).box({ w: .44, h: .085, d: .28, x: -.72, y: .20, z: .0, ch: .010 }); b.box({ w: .36, h: .055, d: .26, x: -.70, y: .287, z: .0, ch: .008 }); b.paint(fr, { gloss: .3, k: 1.2 }).box({ w: 2.06, h: .022, d: .36, y: .172, ch: .006 }); for (let i = 0; i < 6; i++) b.paint(i === 4 ? PAL.ochre : PAL.copper, { glow: i % 3 ? 1.2 : .35 }).box({ w: .008, h: .008, d: .003, x: -.90 + i * .026, y: .240, z: .141, ch: .001 });
-    b.paint(PAL.bone, { gloss: .2, k: .55 }).box({ w: .42, h: .040, d: .055, x: .30, y: .195, z: .06, ch: .008 }); const rnd = rng(7); SCREENS.forEach(([x, y, w], i) => { const e = x + w * .3 * (i % 2 ? 1 : -1), q = i < 3 ? .60 : 1.11; b.paint([PAL.ink, PAL.soot, mix(PAL.oxblood, PAL.ink, .4)][i % 3], { gloss: .2, k: 1.4 }); b.tube([[x, y + .16, -.17], [x + (e - x) * .5, y + .02, -.212], [e, q - .10, -.206], [lerp(e, .2, .4), q - .24 - rnd() * .10, -.19], [.14 + i * .058, .30, -.06], [.14 + i * .058, .236, .06]], .0065, 7); });
-    for (let i = 0; i < 4; i++) { const x = -.86 + i * .10; b.paint(i % 2 ? PAL.slate : PAL.ink, { gloss: .2, k: 1.3 }).tube([[x, .245, .142], [x + .02, .225, .185], [x + .10, .135 - i * .012, .205], [x + .28, .110 - i * .012, .200], [x + .46, .160, .15], [x + .52, .19, -.12]], .0055, 7); } this.mesh(b, g);
+    // Signal box (it sits on the wheel arch), power strip on its shelf, and the cables that hang between everything
+    b.paint(fr, { gloss: .3, k: 1.5 }).box({ w: .44, h: .085, d: .28, x: -.72, y: .332, z: .0, ch: .010 }); b.box({ w: .36, h: .055, d: .26, x: -.70, y: .419, z: .0, ch: .008 }); b.paint(fr, { gloss: .3, k: 1.2 }).box({ w: 1.10, h: .022, d: .36, x: .485, y: .172, ch: .006 }); for (let i = 0; i < 6; i++) b.paint(i === 4 ? PAL.ochre : PAL.copper, { glow: i % 3 ? 1.2 : .35 }).box({ w: .008, h: .008, d: .003, x: -.90 + i * .026, y: .372, z: .141, ch: .001 });
+    b.paint(PAL.bone, { gloss: .2, k: .55 }).box({ w: .42, h: .040, d: .055, x: .30, y: .195, z: .06, ch: .008 }); const rnd = rng(7); SCREENS.forEach(([x, y, w], i) => { const e = x + w * .3 * (i % 2 ? 1 : -1), q = y < 1 ? .60 : 1.11; if (i === PLACE) { b.paint(PAL.ink, { gloss: .2, k: 1.4 }).tube([[x, y + .10, -.15], [x - .10, y + .05, -.175], [x - .20, y + .035, -.14], [.50, y + .06, -.02], [.48, .236, .06]], .0065, 7); return; } b.paint([PAL.ink, PAL.soot, mix(PAL.oxblood, PAL.ink, .4)][i % 3], { gloss: .2, k: 1.4 }); b.tube([[x, y + .16, -.17], [x + (e - x) * .5, y + .02, -.212], [e, q - .10, -.206], [lerp(e, .2, .4), q - .24 - rnd() * .10, -.19], [.13 + i * .043, .30, -.06], [.13 + i * .043, .236, .06]], .0065, 7); });
+    for (let i = 0; i < 4; i++) { const x = -.86 + i * .10; b.paint(i % 2 ? PAL.slate : PAL.ink, { gloss: .2, k: 1.3 }).tube([[x, .378, .142], [x + .02, .355, .185], [x + .12, .245 - i * .012, .210], [x + .48, .215 - i * .008, .215], [.06 + i * .03, .222, .150], [.13 + i * .03, .225, .085]], .0055, 7); } this.mesh(b, g);
   }
   door(s) {
     const g = new THREE.Group(), b = new Builder(), c = mix(PAL.slate, PAL.steel, .22), r = mix(PAL.slate, PAL.soot, .25), W = .838, M = { glow: RUSTY, gloss: .25 }; g.position.set(s * .848, 0, BZ + .005); this.group.add(g);
@@ -710,23 +720,70 @@ class Van extends Stage {
       b.paint(PAL.steel, { gloss: .5, k: .85 }).tube([[W - .052, .07, -.050], [W - .052, 1.64, -.050]], .0095, 10); for (const y of [.12, .86, 1.60]) b.box({ w: .040, h: .050, d: .030, x: W - .052, y: y - .025, z: -.048, ch: .006 }); b.paint(PAL.soot, { gloss: .35, k: 1.3 }); if (s > 0) { b.box({ w: .13, h: .075, d: .030, x: W - .105, y: .795, z: -.050, ch: .010 }); b.tube([[W - .10, .832, -.066], [W - .14, .832, -.088], [W - .26, .826, -.092]], .010, 8); } for (const y of [.22, .86, 1.50]) b.at({ x: .004, y: y - .05, z: -.012 }, () => b.cyl({ r: .013, h: .10, seg: 10, ch: .003 }));
     }); this.mesh(b, g); return { g, s, w: 0 };
   }
-  start(seed, ammo, spot) {
+  start(seed, ammo, spot, target = null, kind = null) {
+    this.who = typeof target === 'function' ? target : null; this.kindOf = kind; this.him.on = false; this.him.kind = null; for (const q of this.ring) q.on = false; this.drawn = 0; this.studioAt = 0; this.grumbled = false;
     this.reset(seed, ammo); this.go('held'); this.eye.set(.54, 1.03, -.30); this.spot = spot; this.next = 0; this.tick = 0; this.hits = 0; this.dip = 0; this.order = this.marks.map((_, i) => i); const r = this.rnd; for (let i = this.order.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)), q = this.order[i]; this.order[i] = this.order[j]; this.order[j] = q; }
     for (const m of this.marks) { m.on = false; m.p = 0; m.s.set(0); m.m.visible = false; m.f.visible = false; m.f.material.uniforms.power.value = 0; } for (const d of this.doors) { d.g.rotation.y = 0; d.w = 0; } this.sway.set(0); this.jolt.set(0); this.puffs.clear(); this.street.visible = false; this.street.material.uniforms.uOn.value = 0; this.seen = this.glass.map(() => false); for (const g of this.glass) g.material.uniforms.uOn.value = 0; for (let i = 2; i < 6; i++) this.L[i].power = 0;
     // Hang the street cameras: walk out from the van and stop before the first wall.
     const [sx, sz, sy] = spot; this.home = VIEWS.map(([d, a, h], i) => { const b = sy + a + (r() - .5) * .5, ux = Math.sin(b), uz = Math.cos(b); let k = 2.6, reach = d * (.9 + r() * .2); for (let q = 2.6; q <= reach; q += .4) { const x = sx + ux * q, z = sz + uz * q; if (inside(x, z, 1.1) || (x < westLine(z) - 14) || (x > eastLine(z) + 14)) break; k = q; } return { x: sx + ux * k, y: groundY(sx, sz) + h * (k < d * .5 ? .75 : 1), z: sz + uz * k, a: r() * TAU, v: .10 + r() * .06, i }; }); this.aim(U.uTime.value);
   }
-  /** Point the street camera whose turn it is: slow pans, each at its own pace. */
+  /** Where the target is now, without the small jerks of somebody else's clock. */
+  track(t) {
+    let q = null; if (this.who) try { q = this.who(); } catch (e) { if (!this.grumbled) { this.grumbled = true; console.error(e); } } const P = this.him; if (!q || !Number.isFinite(q.x + q.z + q.yaw)) { P.on = false; return; }
+    const dt = clamp(t - P.t, 0, .25), far = !P.on || Math.hypot(q.x - P.x, q.z - P.z) > 4, k = far ? 1 : 1 - Math.exp(-20 * dt), w = far ? 1 : 1 - Math.exp(-4.5 * dt); if (far) for (const s of this.ring) s.on = false;
+    P.x += (q.x - P.x) * k; P.z += (q.z - P.z) * k; P.yaw += Math.atan2(Math.sin(q.yaw - P.yaw), Math.cos(q.yaw - P.yaw)) * w; P.y = Number.isFinite(q.y) ? q.y : groundY(P.x, P.z); P.kind = q.kind || P.kind; P.t = t; P.on = true;
+  }
+  /** Metres of open air from the target towards bearing a, at most d: walls and street furniture, then cars. */
+  open(a, d) {
+    const P = this.him, X = this.ctx.collide, ux = Math.sin(a), uz = Math.cos(a); let f = d;
+    if (X && X.sweep) f = d * X.sweep(P.x, P.z, P.x + ux * d, P.z + uz * d, .22); else for (let q = .6; q <= d; q += .3) if (inside(P.x + ux * q, P.z + uz * q, .3)) { f = q - .3; break; }
+    const cars = this.ctx.traffic && this.ctx.traffic.cars; if (cars) for (let i = 0; i < cars.length; i++) {
+      const v = cars[i], dx = P.x - v.x, dz = P.z - v.z, hl = (v.len || 4.6) / 2 + .25, hw = (v.hw || .95) + .25; if (dx * dx + dz * dz > (hl + 4) * (hl + 4)) continue;
+      const c = Math.cos(v.yaw), s = Math.sin(v.yaw), x = dx * c - dz * s, z = dx * s + dz * c, vx = ux * c - uz * s, vz = ux * s + uz * c; if (Math.abs(x) < hw && Math.abs(z) < hl) continue; let t0 = 0, t1 = f;
+      if (Math.abs(vx) < 1e-5) { if (Math.abs(x) > hw) continue; } else { const p = (-hw - x) / vx, q = (hw - x) / vx; t0 = Math.max(t0, Math.min(p, q)); t1 = Math.min(t1, Math.max(p, q)); }
+      if (Math.abs(vz) < 1e-5) { if (Math.abs(z) > hl) continue; } else { const p = (-hl - z) / vz, q = (hl - z) / vz; t0 = Math.max(t0, Math.min(p, q)); t1 = Math.min(t1, Math.max(p, q)); }
+      if (t0 < t1) f = Math.min(f, t0);
+    }
+    return f;
+  }
+  lens(c, fov) { if (Math.abs(c.fov - fov) > .05) { c.fov = fov; c.updateProjectionMatrix(); } }
+  /** Camera i of the ring, on its own side of the target. Where there is no room it steps aside a little, then comes closer and looks down from higher up. */
+  hang(i, t) {
+    const R = RING[i], P = this.him, s = this.ring[i], c = this.cams[i], dt = s.on ? clamp(t - s.t, 0, .5) : 9; let to = 0, most = -1; for (const o of SWING) { const f = this.open(P.yaw + R[0] + o, R[1]); if (f > most) { most = f; to = o; } if (f >= 1.7) break; }
+    s.off = s.on ? ease(s.off, to, 3, dt) : to; const a = P.yaw + R[0] + s.off, f = Math.max(.7, this.open(a, R[1])); s.d = s.on ? Math.min(f, ease(s.d, f, 2.5, dt)) : f; s.t = t; s.on = true;
+    const near = clamp((1.8 - s.d) / 1.1), h = lerp(R[2], 2.55, near); this.lens(c, lerp(R[3], 54, near)); c.position.set(P.x + Math.sin(a) * s.d, P.y + h, P.z + Math.cos(a) * s.d); c.lookAt(P.x, P.y + lerp(R[4], 1.08, near), P.z); c.updateMatrixWorld(); return c;
+  }
+  /** Street camera n, seen on monitor i: slow pans, each at its own pace. */
+  place(i, n, t) {
+    const [sx, sz] = this.spot, y = groundY(sx, sz), h = this.home[n], c = this.cams[i], v = VIEWS[n], p = Math.sin(t * h.v + h.a) * v[4] + Math.sin(t * h.v * .37 + h.a * 2) * v[4] * .4, dx = sx - h.x, dz = sz - h.z, s = Math.sin(p), q = Math.cos(p); this.lens(c, v[3] * (1 + .07 * Math.sin(t * .05 + n)));
+    c.position.set(h.x, h.y, h.z); c.lookAt(h.x + dx * q + dz * s, y + 1.25 + Math.sin(t * h.v * .6 + n) * .35, h.z - dx * s + dz * q); c.updateMatrixWorld(); return c;
+  }
+  /** The camera of monitor i, in its place. */
+  camera(i, t) { return i < PLACE && this.him.on ? this.hang(i, t) : this.place(i, i < PLACE ? i % VIEWS.length : Math.floor(t / 7) % VIEWS.length, t); }
+  /** Nobody in the street to film, but we know who it is. */
+  posing() { return !this.him.on && !!Studio && !!(this.him.kind || this.kindOf); }
   aim(t) {
     const [sx, sz, sy] = this.spot, y = groundY(sx, sz); if (this.phase === 'burst') { const c = this.wide, bx = -Math.sin(sy), bz = -Math.cos(sy); c.position.set(sx + bx * 2.9, y + 1.45, sz + bz * 2.9); c.lookAt(sx + bx * 12, y + 1.55, sz + bz * 12); c.updateMatrixWorld(); this.feedCam = c; return; }
-    const i = this.next, h = this.home[i], c = this.cams[i], v = VIEWS[i], p = Math.sin(t * h.v + h.a) * v[4] + Math.sin(t * h.v * .37 + h.a * 2) * v[4] * .4, dx = sx - h.x, dz = sz - h.z, s = Math.sin(p), q = Math.cos(p), z = v[3] * (1 + .07 * Math.sin(t * .05 + i)); if (Math.abs(c.fov - z) > .05) { c.fov = z; c.updateProjectionMatrix(); }
-    c.position.set(h.x, h.y, h.z); c.lookAt(h.x + dx * q + dz * s, y + 1.25 + Math.sin(t * h.v * .6 + i) * .35, h.z - dx * s + dz * q); c.updateMatrixWorld(); this.feedCam = c;
+    this.track(t); this.feedCam = this.camera(this.next < PLACE && this.posing() ? PLACE : this.next, t);
   }
+  /** The same eight sides, filmed on the stage the briefing uses. */
+  pose(renderer, i, t) {
+    const kind = this.him.kind || this.kindOf; if (!this.studio) this.studio = new Studio(!!this.ctx.low); const S = this.studio; if (S.kind !== kind) { S.kind = kind; S.target(kind, 0); S.list = ['front']; S.update(0); }
+    const dt = clamp(t - this.studioAt, 0, .1); if (dt > 0) { this.studioAt = t; S.update(dt); } const R = RING[i], c = this.cams[i]; this.lens(c, R[3]); c.position.set(Math.sin(R[0]) * R[1], R[2], Math.cos(R[0]) * R[1]); c.lookAt(0, R[4], 0); c.updateMatrixWorld(); renderInto(renderer, this.rts[i], S.g, c);
+  }
+  turn() { this.seen[this.next] = true; this.next = (this.next + 1) % SCREENS.length; this.drawn++; }
   feeds(renderer, scene, reveal = null) {
-    if (this.state !== 'held' || !this.group.visible) return; if (this.ctx.low && this.phase !== 'burst' && (this.tick++ & 1)) return; const wide = this.phase === 'burst', i = this.next, C = scene.children, list = this.list, cx = U.uCam.value.x, cy = U.uCam.value.y, cz = U.uCam.value.z;
-    // The street is hidden while the player is down here: show it to this camera only.
-    list.length = 0; if (reveal) reveal(true); for (let k = 0; k < C.length; k++) { const o = C[k]; list.push(o, o.visible); if (o.position.y < -100) o.visible = false; else if (!reveal && !o.userData.off) o.visible = true; } U.uCam.value.copy(this.feedCam.position); renderInto(renderer, wide ? this.wrt : this.rts[i], scene, this.feedCam); U.uCam.value.set(cx, cy, cz); for (let k = 0; k < list.length; k += 2) list[k].visible = list[k + 1]; list.length = 0; if (reveal) reveal(false);
-    if (wide) this.seenWide = true; else { this.seen[i] = true; this.next = (i + 1) % SCREENS.length; } this.aim(U.uTime.value);
+    if (this.state !== 'held' || !this.group.visible) return; const wide = this.phase === 'burst', low = this.ctx.low, full = this.drawn >= SCREENS.length, t = U.uTime.value; if (low && full && !wide && this.tick++ % 3 === 2) return;
+    // Every monitor gets its first picture within a few frames; after that they take turns, two at a time.
+    let n = wide || this.next === PLACE ? 1 : !full ? 3 : low ? 1 : 2;
+    if (!wide && this.next < PLACE && this.posing()) { for (; n > 0 && this.next < PLACE; n--) { this.pose(renderer, this.next, t); this.turn(); } this.aim(t); return; }
+    // The street is hidden while the player is down here: show it to these cameras only.
+    const C = scene.children, list = this.list, cx = U.uCam.value.x, cy = U.uCam.value.y, cz = U.uCam.value.z; list.length = 0; if (reveal) reveal(true); for (let k = 0; k < C.length; k++) { const o = C[k]; list.push(o, o.visible); if (o.position.y < -100) o.visible = false; else if (!reveal && !o.userData.off) o.visible = true; }
+    try {
+      if (wide) { U.uCam.value.copy(this.feedCam.position); renderInto(renderer, this.wrt, scene, this.feedCam); this.seenWide = true; }
+      else for (let c = this.feedCam; ; c = this.camera(this.next, t)) { U.uCam.value.copy(c.position); renderInto(renderer, this.rts[this.next], scene, c); this.turn(); if (--n < 1 || this.next === PLACE) break; }
+    } finally { U.uCam.value.set(cx, cy, cz); for (let k = 0; k < list.length; k += 2) list[k].visible = list[k + 1]; list.length = 0; if (reveal) reveal(false); }
+    this.aim(t);
   }
   hit() {
     if (this.state !== 'held' || this.phase === 'burst') return; const m = this.marks[this.order[this.hits % this.order.length]]; this.hits++; this.shake = Math.max(this.shake, 1.1); this.sway.v += (m.n.x || .3) * 1.6; this.jolt.v += .8; this.dip = 1; if (m.on) return; m.on = true; m.m.visible = m.f.visible = true; m.s.set(.05); m.s.to = 1; this.puffs.add(m.at.x + m.n.x * .05, m.at.y, m.at.z + m.n.z * .05, 12, .5, .13, 2.4, .42, m.n.x * .7, .05, m.n.z * .7);
@@ -742,7 +799,7 @@ class Van extends Stage {
       const a = ss(.5, 1.5, p), b = ss(1.4, 3.3, p), F = this.from; this.edge = 0; this.look(dt, i, -1.55, 1.95, -.75, .62); E.set(lerp(F.x, .02, ss(.7, 2.0, p)), lerp(F.y, 1.38, a) + Math.abs(Math.sin(b * PI * 2)) * .03 - ss(2.6, 3.4, p) * .16, lerp(F.z, BZ + .75, b)); pitch = this.ly * (1 - a) - Math.sin(a * PI) * .10; yaw = lerp(PI / 2 + this.lx, PI, a); roll = this.sway.x * .06; this.dark = ss(2.75, 3.6, p); if (p > 3.7) this.finish('out');
       for (const d of this.doors) { d.w += ((1.98 - Math.abs(d.g.rotation.y)) * 34 - d.w * 5) * dt; d.g.rotation.y = d.s * clamp(Math.abs(d.g.rotation.y) + d.w * dt, 0, 2.25); } const o = ss(.0, .5, p); L[2].power = o * 3.4; const u = this.street.material.uniforms; u.uOn.value = ease(u.uOn.value, this.seenWide ? 1 : 0, 7, dt);
     }
-    let lit = 0; this.glass.forEach((g, k) => { const u = g.material.uniforms; u.uOn.value = ease(u.uOn.value, this.seen[k] ? 1 : .10, 2.5, dt); u.uDip.value = this.dip * (k % 2 ? 1 : .5); lit += u.uOn.value / 6; }); L[1].power = (.12 + .63 * lit) * (1 - this.dip * .35) * (1 + wob(t * .4, 2) * .05); L[0].power = .26 * (1 - this.dip * .5);
+    let lit = 0; this.glass.forEach((g, k) => { const u = g.material.uniforms; u.uOn.value = ease(u.uOn.value, this.seen[k] ? 1 : .10, 2.5, dt); u.uDip.value = this.dip * (k % 2 ? 1 : .5); lit += u.uOn.value / this.glass.length; }); L[1].power = (.12 + .63 * lit) * (1 - this.dip * .35) * (1 + wob(t * .4, 2) * .05); L[0].power = .26 * (1 - this.dip * .5);
     const gone = this.phase === 'burst' ? 1 - ss(0, .25, p) : 1; for (const m of this.marks) if (m.on) { const s = m.s.step(dt); m.m.scale.set(s, s, Math.max(.05, s)); m.p = ease(m.p, 1, 7, dt); m.f.material.uniforms.power.value = m.p * .62 * gone * (1 + wob(t * .5, m.at.x * 9) * .08); m.f.visible = gone > .01; if (m.l) m.l.power = m.p * 2.2 * gone; }
     this.puffs.step(dt, .34 + (this.phase === 'burst' ? ss(0, .4, p) * .5 : 0)); this.rot.set(pitch, yaw, roll); if (this.phase === 'held') this.aim(t); this.end(t, dt, camera);
   }
@@ -752,8 +809,8 @@ class Van extends Stage {
 const KINDS = { cell: Cell, coffin: Coffin, van: Van }, BUILT = new WeakMap();
 const place = (ctx, kind) => { let m = BUILT.get(ctx); if (!m) BUILT.set(ctx, m = {}); return m[kind] || (m[kind] = new KINDS[kind](ctx)); };
 export function warmCaptivity(ctx, kind) { place(ctx, kind); }
-export function startCaptivity({ ctx, seed = 1, kind = 'cell', ammo = 0, vanSpot = [-9.4, 40, 0] }) {
-  const s = place(ctx, kind in KINDS ? kind : 'cell'); s.start(seed, ammo, vanSpot);
+export function startCaptivity({ ctx, seed = 1, kind = 'cell', ammo = 0, vanSpot = [-9.4, 40, 0], target = null, targetKind = null }) {
+  const s = place(ctx, kind in KINDS ? kind : 'cell'); s.start(seed, ammo, vanSpot, target, targetKind);
   return {
     kind, update(t, dt, camera, input) { s.update(t, dt, camera, input); }, shoot() { return s.shoot(); }, free() { s.free(); }, hit() { s.hit(); }, feeds(renderer, scene, reveal) { s.feeds(renderer, scene, reveal); }, dispose() { s.group.visible = false; },
     get state() { return s.state; }, get ammo() { return s.ammo; }, get effort() { return s.effort; }, get pressure() { return s.pressure; }, get feedCam() { return kind === 'van' && s.state === 'held' ? s.feedCam : null; }, get origin() { return s.at; },

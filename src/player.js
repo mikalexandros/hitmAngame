@@ -4,16 +4,18 @@ import { groundY, BOUNDS } from './layout.js';
 const WALK = 2.0, RUN = 5.2, EYE = 1.66, R = 0.32;
 const MOVE = /^(Key[WASD]|Arrow(Up|Down|Left|Right))$/;
 const KEYS = { KeyQ: 'draw', KeyR: 'reload', Tab: 'picture', Space: 'press', KeyE: 'press', Enter: 'press' };
+const MORE = { KeyE: 'car', KeyF: 'car', KeyC: 'view', KeyV: 'view' }; // the same key may mean something else beside or inside a car
 
 export class Player {
   constructor(camera, dom, col, movers) {
     this.cam = camera; this.dom = dom; this.col = col; this.movers = movers; this.on = false;
     this.x = -17; this.z = -88.7; this.y = groundY(this.x, this.z); this.yaw = Math.PI; this.pitch = 0.08; this.vx = 0; this.vz = 0; this.bob = 0; this.speed = 0;
     this.keys = new Set(); this.stick = null; this.look = null; this.drag = false; this.p = { x: 0, z: 0 };
-    /** act(name, down): 'fire' | 'draw' | 'reload' | 'picture' | 'press' */
+    /** act(name, down): 'fire' | 'draw' | 'reload' | 'picture' | 'press' | 'car' | 'view' */
     this.act = null;
     this.still = false;   // feet are held
     this.slow = 0;        // 0..1 taken off the walking speed
+    this.inside = false;  // sitting in a car: drive.js moves the body and the view
     this.eyes = true;     // false: turning is only counted in dyaw/dpitch (somewhere else than in the street)
     this.dyaw = 0; this.dpitch = 0; // turned since somebody last set them to 0
     this.wriggle = 0;     // fresh movement presses and stick flicks, ever rising
@@ -27,9 +29,9 @@ export class Player {
     const locked = () => document.pointerLockElement === dom;
     addEventListener('keydown', (e) => {
       if (!this.on || e.ctrlKey || e.metaKey || e.altKey) return; if (/^(Arrow|Space|Tab)/.test(e.code)) e.preventDefault(); if (e.repeat) return;
-      this.keys.add(e.code); if (MOVE.test(e.code)) this.wriggle++; const a = KEYS[e.code]; if (a) this.press(a, true);
+      this.keys.add(e.code); if (MOVE.test(e.code)) this.wriggle++; const a = KEYS[e.code], b = MORE[e.code]; if (a) this.press(a, true); if (b) this.press(b, true);
     });
-    addEventListener('keyup', (e) => { this.keys.delete(e.code); const a = KEYS[e.code]; if (a) this.press(a, false); });
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); const a = KEYS[e.code], b = MORE[e.code]; if (a) this.press(a, false); if (b) this.press(b, false); });
     addEventListener('blur', () => this.release());
     document.addEventListener('pointerlockchange', () => { if (locked()) this.noLock = false; });
     document.addEventListener('pointerlockerror', () => { this.noLock = true; });
