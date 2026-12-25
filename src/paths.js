@@ -636,7 +636,8 @@ function wardrobe(seed) {
 /** One, two or three people who walk a loop together. k = how many light cycles they are ahead of the plan. */
 function party(S, plan, rel, k, n, deal, moodFor, id, rnd) {
   const P = plan.m * CYCLE, laps = DAY / plan.m, from = plan.start - k * CYCLE, used = {}, seed = id * 8 + 11, hop = chance(seed, 3) < .5 ? 1 : 2, sway = { o1: rnd() * TAU, o2: rnd() * TAU, w1: TAU / (11 + rnd() * 6), w2: TAU / (5.5 + rnd() * 2), p1: rnd() * TAU, p2: rnd() * TAU };
-  const who = Array.from({ length: n }, () => deal(rnd() < .5 ? 'man' : 'woman')), Cs = who.map((p) => PEOPLE[p].clips), moods = who.map((p) => moodFor(p, plan.V)), sizes = who.map((p) => (PEOPLE[p].size || 1) + (rnd() - .5) * .024), tired = who.map(() => n === 1 && plan.V < 1.32 && rnd() < .1);
+  const who = Array.from({ length: n }, () => deal(rnd() < .5 ? 'man' : 'woman')), Cs = who.map((p) => PEOPLE[p].clips), moods = who.map((p) => moodFor(p, plan.V)), sizes = who.map((p) => (PEOPLE[p].size || 1) + (rnd() - .5) * .024), tired = who.map(() => n === 1 && plan.V < 1.32 && rnd() < .1),
+    habit = who.map((p, i) => { const C = Cs[i], bag = /backpack/.test((LOOKS[p]?.tags || []).join()), k = rnd(); if (/Phone/.test(moods[i])) return moods[i]; const w = tired[i] ? 'walkTired' : bag ? (k < .45 ? 'walkStrap' : '') : n === 1 && plan.V < 1.32 && k < .14 ? 'walkHandsBehind' : ''; return w in C ? w : moods[i]; }); // how they go once they are under way: worn out, a thumb behind the strap, hands on the back
   const seats = n === 1 ? [{ side: 0, deep: 0, mate: null, seed, first: true }] : [{ side: 0, deep: 0, mate: { side: .68, deep: 0 }, seed, first: true }, { side: .68, deep: 0, mate: { side: 0, deep: 0 }, seed, first: false }, { side: .34, deep: -.86, mate: { side: 0, deep: 0 }, seed: seed + 3, first: false }].slice(0, n);
   const hails = [], own = who.map(() => []);
   for (let d = 0; d < 3; d++) {
@@ -649,7 +650,7 @@ function party(S, plan, rel, k, n, deal, moodFor, id, rnd) {
       }
       if (r.kind === 'hail') { const a = g.t + g.T + r.t1, x = read(S, S.X, g.s1), z = read(S, S.Z, g.s1), o = beside(seats[0], read(S, S.A, g.s1), g.phi1, g.lat1); hails.push({ x: x + o.x, z: z + o.z, side: x < 0 ? -1 : 1, up(t) { const u = t - from, lap = Math.floor(u / P), v = u - lap * P; return v >= a && v < a + span && (((lap % laps) + laps) % laps * hop) % 3 === d; } }); }
       who.forEach((_, i) => {
-        const C = Cs[i], cruise = v > 1.95 && 'jog' in C ? 'jog' : v > plan.V * 1.09 ? ('hurryLate' in C && rnd() < .6 ? 'hurryLate' : 'walkBrisk') : tired[i] && 'walkTired' in C ? 'walkTired' : moods[i];
+        const C = Cs[i], cruise = v > 1.95 && 'jog' in C ? 'jog' : v > plan.V * 1.09 ? ('hurryLate' in C && rnd() < .6 ? 'hurryLate' : 'walkBrisk') : habit[i];
         const w = stretch(C, moods[i], cruise, sizes[i], L, g.T, g.J); Object.assign(w, { t: g.t, s0: g.s0, dir: g.dir, lat0: g.lat0, lat1: g.lat1, phi0: g.phi0, phi1: g.phi1, W: g.W, rest: r, span: Math.max(.01, span), list: lists ? lists[i] : [], R: Math.max(.5, Math.min(Math.max(9, 2.4 * Math.max(Math.abs(g.lat0), Math.abs(g.lat1))), L * .45)), w1: sway.w1, w2: sway.w2, p1: sway.p1, p2: sway.p2 }); mine[i].push(w);
       });
     }

@@ -125,7 +125,7 @@ const mayCross = (t) => { const c = clockAt(t) % CYCLE; return c >= WALK[0] && c
 
 const INSTEAD = { run: 'walk', aim: 'stand', fire: 'aim', hurt: 'stand', fall: 'hurt', dead: 'fall', cower: 'look', phone: 'stand', point: 'look', handsUp: 'stand', grab: 'point', argue: 'look', dance: 'look', sit: 'stand', film: 'look', look: 'stand', stand: 'walk' };
 /** Actions that a body never does the same way twice. The first name is what the cards ask for. */
-const VARY = { stand: ['stand', 'stand2', 'stand3', 'stand4', 'waitShift'], look: ['look', 'look2', 'look3'], cower: ['cower', 'cower2'], hurt: ['hurt', 'hurt2', 'hurt3'], argue: ['argue', 'argue', 'angryArms', 'rage'], phone: ['phone', 'phoneCall'], film: ['film', 'photo'], run: ['run', 'run2', 'run3'], flee: ['runPanic', 'run', 'runLookBack', 'run2', 'runLookBack', 'run3'] };
+const VARY = { stand: ['stand', 'stand2', 'stand3', 'stand4', 'waitShift'], look: ['look', 'look2', 'look3'], cower: ['cower', 'cower2'], dance: ['dance', 'dance2'], hurt: ['hurt', 'hurt2', 'hurt3'], argue: ['argue', 'argue', 'angryArms', 'rage'], phone: ['phone', 'phoneCall'], film: ['film', 'photo'], run: ['run', 'run2', 'run3'], flee: ['runPanic', 'run', 'runLookBack', 'run2', 'runLookBack', 'run3'] };
 const RUNS = /^run/, BRAKE = .75; // seconds from a run to standing
 /** The clip this person has for that action. */
 function clipFor(person, name) { const c = PEOPLE[person].clips; for (let i = 0; i < 5 && !c[name]; i++) name = INSTEAD[name] || 'stand'; return c[name] ? name : Object.keys(c)[0]; }
