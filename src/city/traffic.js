@@ -1,5 +1,6 @@
 // TRAFFIC. 7th Avenue and the cars parked round it.
 //
+//   (what they make of YOU at the wheel or in the road: `feel`, `react` and `way` below. It differs from screen to screen; where a car is meant to be does not.)
 //   coach.js   the vehicles themselves          flow.js   who drives, and what happens on the way (the same for everybody in a party)
 //   laxi.js    the other taxi company           here      what each screen adds: braking for people, waiting, honking, springs, doors, windows, faces
 //
@@ -36,8 +37,9 @@ class Car {
     this.rx = this.rz = this.ryaw = this.rv = 0; this.bits = 0; this.R = null; this.e = 0; this.px = this.pz = this.pyaw = this.pv = 0;
     this.spin = 0; this.steer = 0; this.acc = 0; this.pitch = 0; this.roll = 0; this.brake = 0; this.doors = new Float32Array(3); this.win = c && c.open ? 1 : 0; this.fold = 0; this.still = 0; this.near = false; this.dist = 99; this.pose = { brake: 0, door: 0 };
     this.guest = null; this.empty = false; this.away = false; this.passSide = -1; this.actClip = null; this.actT = -99; this.man = null; this.mate = null;
+    this.ac = 0; this.mood = 0; this.slow = 0; this.near0 = 9; this.evAt = -9; this.then = null; this.thenT = 0; this.eyeOn = null; this.eyeTill = -9; this.sig = 0; this.flashTill = -9; this.waitTill = -9; this.tail = -9; this.tap = -9; this.jx = this.jv = this.jt = 0; this.jTill = -9; this.pass = null; this.ask = -9; this.askX = 0; this.backTill = -9; this.backs = 0; this.held = null; this.nice = 0; this.pv2 = this.rv2 = 0; this.dec = 0; this.lastV = 0;
   }
-  get odd() { return this.claimed || this.loose || this.lag > .05 || this.offU < 1 || Math.abs(this.offT) > .01; }
+  get odd() { return this.claimed || this.loose || this.lag > .05 || this.offU < 1 || Math.abs(this.jx) > .01 || Math.abs(this.offT) > .01; }
 }
 
 export function build(ctx) {
@@ -97,52 +99,108 @@ export function build(ctx) {
     for (let i = 0; i < folk.length; i++) { const w = folk[i], dx = w.x - x, dz = w.z - z, l = dx * s + dz * k - c.hl; if (l < -.5 || l > 26 || Math.abs(dx * k - dz * s) > c.hw + .42) continue; const d = Math.max(0, l - .25); if (d < g) { g = d; hitBy = w; hitWhat = 1; hitV = 0; } }
     const L = c.odd ? act : odd; for (let i = 0; i < L.length + alien.length; i++) {
       const h = i < L.length ? L[i] : alien[i - L.length]; if (h === c || h.on === false) continue; const dx = h.x - x, dz = h.z - z; if (Math.abs(dz) > 40 || Math.abs(dx) > 30) continue; const l = dx * s + dz * k; if (l <= 0) continue;
-      const u = Math.sin(h.yaw - yaw), w = Math.cos(h.yaw - yaw), as = Math.abs(u), ac = Math.abs(w), hl = h.hl ?? 2.4, hw = h.hw ?? .95; if (Math.abs(dx * k - dz * s) > c.hw + hl * as + hw * ac + .13) continue; const d = l - c.hl - hl * ac - hw * as; if (d < -1.5) continue; if (d < g) { g = Math.max(0, d); hitBy = h; hitV = Math.max(0, (h.v || 0) * w * dir); hitWhat = i >= L.length || h.claimed || h.loose ? 2 : 3; }
+      const u = Math.sin(h.yaw - yaw), w = Math.cos(h.yaw - yaw), as = Math.abs(u), ac = Math.abs(w), hl = h.hl ?? 2.4, hw = h.hw ?? .95; let a = Math.abs(dx * k - dz * s); if (h.claimed && Math.abs(h.v) > 1) a = Math.min(a, Math.abs((dx + Math.sin(h.yaw) * h.v * .45) * k - (dz + Math.cos(h.yaw) * h.v * .45) * s)); if (a > c.hw + hl * as + hw * ac + .13) continue; const d = l - c.hl - hl * ac - hw * as; if (d < -1.5) continue; if (d < g) { g = Math.max(0, d); hitBy = h; hitV = Math.max(0, (h.v || 0) * w * dir); hitWhat = i >= L.length || h.claimed || h.loose ? 2 : 3; }
     }
     return g;
   }
   /** Is the strip round x empty between two heights on the avenue? */
   function strip(c, x, z0, z1, lookAhead) {
     for (let i = 0; i < folk.length; i++) if (Math.abs(folk[i].x - x) < c.hw + .6 && folk[i].z > z0 && folk[i].z < z1) return false;
-    for (let i = 0; i < act.length + alien.length; i++) { const h = i < act.length ? act[i] : alien[i - act.length]; if (h === c || h.on === false) continue; const s = Math.abs(Math.sin(h.yaw)), k = Math.abs(Math.cos(h.yaw)), hl = h.hl ?? 2.4, hw = h.hw ?? .95, ez = hl * k + hw * s, ex = hl * s + hw * k, run = lookAhead ? Math.max(0, h.v || 0) * 1.6 : 0; if (Math.abs(h.x - x) < c.hw + ex + .22 && h.z + ez + run > z0 && h.z - ez < z1) return false; } return true;
+    for (let i = 0; i < act.length + alien.length; i++) { const h = i < act.length ? act[i] : alien[i - act.length]; if (h === c || h.on === false) continue; const s = Math.abs(Math.sin(h.yaw)), k = Math.abs(Math.cos(h.yaw)), hl = h.hl ?? 2.4, hw = h.hw ?? .95, ez = hl * k + hw * s, ex = hl * s + hw * k, hv = (h.v || 0) * Math.cos(h.yaw), run = !lookAhead ? 0 : hv < 0 ? hv * 1.6 : Math.max(0, hv - c.vv) * 1.2; if (lookAhead && hv > c.vv + 1.2 && h.z - ez > c.z + c.hl + 2) continue; /* pulls away in front: slip in behind */ if (Math.abs(h.x - x) < c.hw + ex + .22 && h.z + ez + Math.max(0, run) > z0 && h.z - ez + Math.min(0, run) < z1) return false; } return true;
   }
-  const bump = (c, x, z, yaw) => { for (const h of act) if (h !== c && h.on && Math.abs(h.z - z) < c.hl + h.hl + 1 && touch(x, z, yaw, c.hl + .04, c.hw + .04, h.x, h.z, h.yaw, h.hl, h.hw)) return true; return false; };
+  const bump = (c, x, z, yaw) => {
+    for (const h of act) if (h !== c && h.on && Math.abs(h.z - z) < c.hl + h.hl + 1 && touch(x, z, yaw, c.hl + .04, c.hw + .04, h.x, h.z, h.yaw, h.hl, h.hw)) return true;
+    for (const h of alien) if (h !== c) { const hl = h.hl ?? 2.4, hw = h.hw ?? .95; if (Math.abs(h.z - z) < c.hl + hl + 1 && touch(x, z, yaw, c.hl + .10, c.hw + .10, h.x, h.z, h.yaw, hl, hw)) return true; }
+    const s = Math.sin(yaw), k = Math.cos(yaw); for (const w of folk) { const dx = w.x - x, dz = w.z - z; if (Math.abs(dx) + Math.abs(dz) < c.hl + 2 && Math.abs(dx * s + dz * k) < c.hl + .34 && Math.abs(dx * k - dz * s) < c.hw + .30) return true; } return false;
+  };
   function toot(c, t, how, clip) { if (t < c.honkAt) return; c.horns++; c.hornFrom = t; c.hornTill = t + how; c.honkAt = t + how + (c.c.wild ? 1.6 : 3.2) + hash(c.seed, c.horns) * 5; if (clip) { c.actClip = clip; c.actT = t; } }
   const TEMPER = [['seatPalm', 'seatWave', 'seatHonk'], ['seatHonk', 'seatPalm', 'seatFist', 'seatLeanOut'], ['seatFist', 'seatLeanOut', 'seatHonk', 'seatPalm']];
+
+  // ───────────────────────── what they make of you ─────────────────────────
+  const asks = [], rogues = []; // cars that want into the lane beside them; cars one of the party drives
+  const act1 = (c, t, clip, then = null) => { if (!clip || c.actClip && t < c.actT + .9) { if (clip && !c.then) { c.then = clip; c.thenT = t + 1.1; } return; } c.actClip = clip; c.actT = t; c.then = then; c.thenT = t + (clip === 'seatFlinch' ? .95 : 1.7); };
+  // [mild, middling, hot]: first the fright, then the opinion
+  const OPINION = { cut: ['seatShake', 'seatPalm', 'seatFist'], brake: ['seatShake', 'seatPalm', 'seatSlap'], near: [null, 'seatShake', 'seatFist'], head: ['seatPalm', 'seatPalm', 'seatLeanOut'], hit: ['seatShake', 'seatPalm', 'seatLeanOut'] }, WEIGHT = { cut: .5, brake: .4, near: .35, head: .6, hit: 1 };
+  /** Something happened. Who takes it how depends on the driver, on what came before and on the day; nobody is angry about everything. */
+  function react(c, kind, r, t, dx) {
+    const n = ++c.horns, C = c.c, heat = (C.wild ? .5 : 0) + (1 - C.calm) * .75 + c.mood * .5 + (hash(c.seed, n, 41) - .5) * .5, m = heat < .42 ? 0 : heat < .85 ? 1 : 2; c.evAt = t; c.evW = WEIGHT[kind]; c.mood = Math.min(1, c.mood + WEIGHT[kind] * (.7 - C.calm * .45)); c.eyeOn = r; c.eyeTill = t + 1.6 + m;
+    act1(c, t, 'seatFlinch', OPINION[kind][m]); if (c.actClip !== 'seatFlinch') { c.then = OPINION[kind][m]; c.thenT = t + .8; }
+    if (m || kind === 'head') { c.hornFrom = t + .12; c.hornTill = t + (kind === 'head' ? .9 : m === 2 ? .85 : .28) + hash(c.seed, n, 43) * .3; c.honkAt = c.hornTill + 2.5; } if (kind === 'head' || kind === 'cut' && m === 2) c.flashTill = t + 1.1;
+    if (kind !== 'hit' && kind !== 'brake' && c.offU >= 1) { const to = -Math.sign(dx || 1) * (.28 + .2 * hash(c.seed, n, 45)); if (strip(c, c.x + to, c.z - c.hl - .4, c.z + c.hl + 5, false)) { c.jt = to; c.jTill = t + (kind === 'head' ? .9 : .5); } }
+    if (kind === 'hit') c.waitTill = t + 1.8 + C.calm * 1.8; else if (m === 2 && kind !== 'head') c.tail = t + 6 + hash(c.seed, n, 47) * 5;
+  }
+  /** Keeps an eye on whoever drives like that. */
+  function feel(c, t, dt, g, who, what, vr) {
+    if (c.then && t > c.thenT) { c.actClip = c.then; c.actT = t; c.then = null; }
+    c.slow = what === 2 && who.claimed && c.vv > .25 && who.v > .25 && who.v < vr * .62 && g < 13 ? c.slow + dt : Math.max(0, c.slow - dt); let near = 9;
+    for (const r of rogues) {
+      const dx = r.x - c.x, dz = r.z - c.z; if (Math.abs(dz) > 26 || Math.abs(dx) > 9) continue; const s = Math.sin(r.yaw), k = Math.cos(r.yaw), vx = s * r.v, vz = k * r.v, gx = Math.abs(dx) - c.hw - r.hw * Math.abs(k) - r.hl * Math.abs(s), gz = Math.abs(dz) - c.hl - r.hl * Math.abs(k) - r.hw * Math.abs(s), rel = Math.hypot(vx, vz - c.vv); near = Math.min(near, gz < 14 ? gx : 9); let e = null;
+      if (gx < .16 && gz < .16 && rel > 1.2) e = 'hit'; else if (vz < -2.5 && dz > 0 && gz < 20 && gx < .6) e = 'head'; else if (dz > 0 && gz < Math.max(4, c.vv * 1.1) && gx < .3 && c.near0 >= .3 && c.vv > 1.5) e = 'cut'; else if (who === r && r.dec > 4 && c.vv > 2.4 && g < c.vv * 1.4 + 1) e = 'brake'; else if (gx < .5 && gz < 0 && (rel > 5 || Math.abs(vx) > 1.6 && vx * dx < 0) && c.vv > .5) e = 'near';
+      if (e && (t > c.evAt + 4.5 || WEIGHT[e] > (c.evW || 0) + .15 && t > c.evAt + .5)) react(c, e, r, t, dx);
+    } c.near0 = near; if (t < c.tail && who && who.claimed && g < 7 && c.vv > 1 && t > c.flashTill + 1.3) c.flashTill = t + .55; // a hint in your mirror
+  }
+  /** A way round whatever stands there: the lane beside, or as much of the road as there is. Some leave you room and a blinker, some come past slowly with a look, some with the horn. */
+  function way(c, who, what, t, held, g) {
+    const C = c.c, n = c.horns + (c.tries = (c.tries || 0) + 1), q = hash(c.seed, 51, Math.floor(t / 20)) * .7 + (1 - C.calm) * .45 + c.mood * .5 + (C.wild ? .6 : 0), kind = q < .55, hot = q > .98, yaw = who.yaw || 0, ex = what === 1 ? .30 : (who.hl ?? 2.4) * Math.abs(Math.sin(yaw)) + (who.hw ?? .95) * Math.abs(Math.cos(yaw)), ez = what === 1 ? .3 : (who.hl ?? 2.4) * Math.abs(Math.cos(yaw)) + (who.hw ?? .95) * Math.abs(Math.sin(yaw)), pad = what === 1 ? (kind ? .95 : .68) : kind ? .55 : .32, side = hash(c.seed, 53) < .5 ? 1 : -1; let best = 1e9, to = 0;
+    for (let i = 0; i < 7; i++) { const x = i < 3 ? laneX(i) : i < 5 ? who.x + (i === 3 ? 1 : -1) * (ex + c.hw + pad) : i === 5 ? 4.5 : -5.5; if (Math.abs(x - c.x) < .15) continue; if (x < -5.55 || x > 4.55 || Math.abs(x - who.x) < ex + c.hw + (what === 1 ? .62 : .24)) continue; const cost = Math.abs(x - c.x) + (i > 2 ? .5 : 0) - (Math.sign(x - c.x) === side ? .5 : 0); if (cost < best && strip(c, x, c.z - c.hl - .9, !held && what === 2 && i < 3 ? c.z + c.hl + 3.5 + c.vv * 1.6 /* a lane that flows: room for yourself is enough, then you follow */ : Math.min(who.z + ez + c.len + 3 + (held ? 0 : c.vv * 1.5), c.z + 30), true)) { best = cost; to = x; } }
+    if (best > 1e8) { const l = c.x < -2.5 ? 1 : c.x < 1.5 ? (side > 0 ? 2 : 0) : 1; c.ask = t; c.askX = laneX(l); c.sig = Math.sign(c.askX - c.x); return; } // no gap yet: ask for one
+    const d = Math.abs(to - c.x); c.off0 = c.off; c.offT = to - c.rx; c.offU = 0; c.offD = Math.max((c.key === 'bus' ? 4 : 0) + Math.min(what === 1 ? 5 : 5.6, 1.6 + Math.max(0, g) * 1.15), d * 2.1, c.vv * 1.9); c.sig = hot ? 0 : Math.sign(to - c.x); c.slow = 0; c.ask = -9; c.pass = { who, ex: ez, kind, hot, car: what === 2, v: kind ? 3.4 : hot ? 7 : 2.1, seen: false }; if (hot && hash(c.seed, n, 9) < .6) act1(c, t, 'seatSlap');
+  }
 
   /** One car, one frame: how far it gets. */
   function drive(c, t, dt, cam) {
     if (!reference(c, t - c.lag)) { c.on = false; c.lag = c.off = c.offT = 0; c.offU = 1; return; }
     const far = Math.abs(c.rz - cam.z) > LIVE; if (Math.abs(c.rz) > FAR_Z) { c.on = false; c.lag = 0; return; } const was = c.on; c.on = true;
     if (far || !was) { if (c.lag > 0) { c.lag = far ? Math.max(0, c.lag - dt * .5) : 0; reference(c, t - c.lag); } if (!was) { c.off = c.offT = 0; c.offU = 1; } set(c, c.rx + c.off, c.rz, c.ryaw, c.rv); if (!was) { c.fresh = true; c.vv = Math.abs(c.rv); } return; }
-    const dir = c.rv < -.02 ? -1 : 1, vr = Math.abs(c.rv), C = c.c, isOdd = c.odd; const over = c.offU < 1; let g = over ? look(c, clamp(c.rx + c.offT, -5.3, 4.3), c.z, 0, dir) : look(c, c.x, c.z, c.yaw, dir), who = hitBy, what = hitWhat, hv = hitV, stop = what === 1 ? (C.wild ? 1.0 : 2.9 + C.calm * .6) : what === 2 ? (C.wild ? 4.2 : 4.7) : .75; // room enough to steer round it; a Laxi would rather breathe on your knees
+    const dir = c.rv < -.02 ? -1 : 1, vr = Math.abs(c.rv), C = c.c, isOdd = c.odd; const over = c.offU < 1; let g = over ? look(c, clamp(c.rx + c.offT, -5.6, 4.6), c.z, 0, dir) : look(c, c.x, c.z, c.yaw, dir), who = hitBy, what = hitWhat, hv = hitV;
+    const rl = c.z + c.hl < lineZ(c.b) + 1.2 ? lineZ(c.b) : lineZ(c.b + 1), rt = t - Math.floor(t / CYCLE) * CYCLE, red = rt > 21 && c.z + c.hl < rl + 1 && c.z + c.hl > rl - 70; // nobody hurries you at a red light
+    const wait = C.wild ? 1 : .9 + C.calm * 2.7 - c.mood * .7, creep = C.calm < .6 && what === 2 && hv < .5 ? Math.min(2, Math.floor(c.blocked / 1.1)) * .45 : 0; // the impatient roll up a little, and a little more
+    let stop = what === 1 ? (C.wild ? 1.0 : 2.9 + C.calm * .6) : what === 2 ? (C.wild ? 4.2 : hv > 1.5 ? (t < c.tail ? 1.7 : 3.2) : 4.7) - creep : .75; // room enough to steer round it; a Laxi would rather breathe on your knees
     const front = c.z + c.hl, L = lineZ(c.b), real = t - Math.floor(t / CYCLE) * CYCLE; if (c.lag > .6 && front < L + 1.2 && front > L - 30 && real > 20.5 && L - front < g) { g = Math.max(0, L - front); who = null; what = 4; hv = 0; stop = .2; } // too late for this light: wait for the next
-    const most = Math.sqrt(2 * 4.4 * Math.max(0, g - stop) + hv * hv); let rate = 1;
-    if (isOdd || most < vr) { const want = Math.min(vr * (c.lag > .05 ? (C.wild ? 1.6 : 1.36) : 1), most); c.vv += clamp(want - c.vv, -9 * dt, 2.7 * dt); if (c.vv < 0) c.vv = 0; rate = vr > .08 ? Math.min(1.6, c.vv / vr) : 1; } else c.vv = vr;
+    for (const h of asks) if (h !== c && what !== 2 && C.calm > .3 && !C.wild && Math.abs(c.x - h.askX) < 1.6 && h.z > c.z + 1) { const d = h.z - h.hl - 1.3 - front; if (d > -1.6 && d < g && d < 16) { g = Math.max(0, d); who = null; what = 5; hv = d > .3 ? Math.max(0, h.vv) : Math.max(0, h.vv - .7); stop = 0; if (c.nice < t) { c.nice = t + 14; c.flashTill = t + .5; if (C.calm > .5) act1(c, t, 'seatGo'); } } } // somebody ahead has to get round something: let them in
+    let most = Math.sqrt(2 * 4.4 * Math.max(0, g - stop) + hv * hv); if (t < c.waitTill) most = 0; if (t < c.tap) most = Math.min(most, Math.max(1.4, vr * .4));
+    if (c.pass && who !== c.pass.who && Math.abs(c.pass.who.z - c.z) < c.hl + c.pass.ex + 1.6) most = Math.min(most, c.pass.v);
+    if (what === 3 && t < who.backTill && g < 2.4 && t > c.backTill && c.backs < 4) { c.backs++; c.backTill = who.backTill + .5; } // the one in front needs a metre
+    feel(c, t, dt, g, who, what, vr); let rate = 1, back = false;
+    if (t < c.backTill && vr > .5 && look(c, c.x, c.z, c.yaw, -dir) > 1.1) { back = true; c.vv += clamp(-.95 - c.vv, -2.2 * dt, 4 * dt); rate = clamp(c.vv / vr, -.5, 1); }
+    else if (isOdd || most < vr) {
+      const want = Math.min(vr * (c.lag > .05 ? (C.wild || c.pass?.hot ? 1.6 : 1.36) : 1), most); // the foot goes down and comes up by degrees, unless there is no time for that
+      const a = clamp((want - c.vv) * 7, -9, 2.7); c.ac += clamp(a - c.ac, -55 * dt, 11 * dt); if (a < 0 && c.ac > 0) c.ac = 0; c.vv += c.ac * dt; if (a > 0 && c.vv > want || a <= 0 && c.vv < want) { c.vv = want; c.ac = 0; } const last = Math.sqrt(2 * 8 * Math.max(0, g - Math.min(stop, .6)) + hv * hv); if (c.vv > last) c.vv = Math.max(last, c.vv - 14 * dt); if (c.vv < 0) c.vv = 0; rate = vr > .08 ? Math.min(1.6, c.vv / vr) : 1;
+    } else { c.vv = vr; c.ac = 0; }
     if (rate === 1 && c.lag > 0 && vr < .02 && !busy(c)) { const x = c.rx, z = c.rz, lag = Math.max(0, c.lag - Math.min(.8, dt * 24)); if (reference(c, t - lag) && Math.abs(c.rz - z) < .03 && Math.abs(c.rx - x) < .03) c.lag = lag; } // the plan is standing still: no need to wait as long as it does
     c.lag = Math.max(0, c.lag + (1 - rate) * dt); if (c.lag < .02 && rate >= 1) c.lag = 0; if (!reference(c, t - c.lag)) { c.on = false; return; }
-    // Out of the lane and back, by the metre
-    let x = c.rx, yaw = c.ryaw; const moved = Math.abs(c.rz - c.z);
-    if (c.offU < 1) { c.offU = Math.min(1, c.offU + moved / c.offD); c.off = lerp(c.off0, c.offT, c.offU * c.offU * (3 - 2 * c.offU)); yaw += Math.atan((c.offT - c.off0) * 6 * c.offU * (1 - c.offU) / c.offD); } x = clamp(x + c.off, -5.6, 4.6);
-    if (isOdd && dt > 0 && moved > 0 && bump(c, x, c.rz, yaw) && !bump(c, c.x, c.z, c.yaw)) { c.lag += rate * dt; c.vv = 0; if (c.offU < 1) c.offU = Math.max(0, c.offU - moved / c.offD); reference(c, t - c.lag); set(c, c.x, c.z, c.yaw, 0); } else set(c, x, c.rz, yaw, isOdd ? c.vv * dir : c.rv);
+    // Out of the lane and back, by the metre; backwards as well
+    let x = c.rx, yaw = c.ryaw; const moved = Math.abs(c.rz - c.z) * (back ? -1 : 1), u0 = c.offU, j0 = c.jx;
+    if (c.offU < 1) { c.offU = clamp(c.offU + moved / c.offD); c.off = lerp(c.off0, c.offT, c.offU * c.offU * (3 - 2 * c.offU)); yaw += Math.atan((c.offT - c.off0) * 6 * c.offU * (1 - c.offU) / c.offD); if (back && c.offU <= 0) { c.offT = c.off = c.off0; c.offU = 1; c.pass = null; } }
+    // A jerk at the wheel, and back
+    if (t > c.jTill) c.jt = 0; if (c.jt || c.jx || c.jv) { const h = Math.min(dt, .04), v = clamp(c.vv / 3); c.jv += ((c.jt * v - c.jx) * 30 - c.jv * 9) * h; c.jx += c.jv * h; if (!c.jt && Math.abs(c.jx) + Math.abs(c.jv) < .004) c.jx = c.jv = 0; yaw += Math.atan2(c.jv, Math.max(2.5, c.vv)); }
+    x = clamp(x + c.off + c.jx, -5.6, 4.6); if (isOdd && dt > 0) { const y = wrap(yaw - c.yaw), m = (.5 + Math.abs(c.vv) * .45) * dt; yaw = c.yaw + clamp(y, -m, m); } // no nose swings round on the spot
+    if (isOdd && dt > 0 && moved !== 0 && bump(c, x, c.rz, yaw) && !bump(c, c.x, c.z, c.yaw)) { c.lag = Math.max(0, c.lag + rate * dt); c.vv = c.ac = 0; c.offU = u0; c.jx = j0; c.jv = c.jt = 0; if (u0 < 1) c.off = lerp(c.off0, c.offT, u0 * u0 * (3 - 2 * u0)); reference(c, t - c.lag); set(c, c.x, c.z, c.yaw, 0); if (back) c.backTill = t; else if (u0 < 1 && (c.jam = (c.jam || 0) + dt) > .5 && c.backs < 4) { c.jam = 0; c.backs++; c.backTill = t + 2.4; } } // does not fit: back a bit, and once more
+    else { set(c, x, c.rz, yaw, isOdd ? c.vv * dir : c.rv); c.jam = 0; }
     // Nerves
-    const held = vr > .5 && c.vv < .25 && what > 0 && what < 4; c.blocked = held ? c.blocked + dt : Math.max(0, c.blocked - dt * 3); c.angry = what === 1 && c.blocked > .3;
-    if (held && c.blocked > (C.wild ? .5 : .9 + C.calm * 3.6) && t > c.honkAt) { const T = TEMPER[C.wild ? 2 : C.calm > .66 ? 0 : C.calm > .3 ? 1 : 2]; toot(c, t, C.wild ? 1.7 : .3 + (1 - C.calm) * .7, T[Math.floor(hash(c.seed, c.horns, 3) * T.length)]); }
-    if (what === 1 && most < vr * .5 && c.vv > 2 && t > c.honkAt) toot(c, t, .4, C.calm < .5 ? 'seatPalm' : null); // whoa
-    if (c.offT === 0 && c.offU >= 1 && held && what !== 3 && Math.abs(hitV) < .2 && c.key !== 'bus' && g > (what === 1 ? 2.6 : 3.9) && c.blocked > (C.wild ? 1.2 : 3 + C.calm * 4) && Math.abs(c.yaw) < .05) { // round it, then
-      const lane = c.x < -2.5 ? 0 : c.x < 1.5 ? 1 : 2, end = (who ? who.z : c.z + 6) + (who?.hl ?? .3) + c.len + 3; for (const d of hash(c.seed, c.horns) < .5 ? [1, -1] : [-1, 1]) { const l = lane + d; if (l < 0 || l > 2) continue; const to = laneX(l); if (!strip(c, to, c.z - c.hl - 7, Math.min(end, c.z + 24), true)) continue; c.off0 = c.off; c.offT = to - c.rx; c.offU = 0; c.offD = what === 1 ? 6 : 7.2; if (hash(c.seed, c.horns, 9) < .5) { c.actClip = C.calm > .6 ? 'seatPalm' : 'seatFist'; c.actT = t; } break; }
-    } else if (c.offT !== 0 && c.offU >= 1) { const to = c.rx; if (c.vv > .8 && strip(c, to, c.z - c.hl - 1.6, c.z + c.hl + 9, true)) { c.off0 = c.off; c.offT = 0; c.offU = 0; c.offD = 9; } }
+    const held = vr > .5 && Math.abs(c.vv) < .25 && what > 0 && what < 4, you = what === 1 || what === 2 && !!who.claimed; c.blocked = (held || back) && !(red && c.blocked > .6) ? c.blocked + dt : Math.max(0, c.blocked - dt * 3); c.angry = what === 1 && c.blocked > .3; c.mood = Math.max(0, c.mood - dt * .02);
+    if (held && you) { c.held = who; if (c.blocked > .5 && c.eyeTill < t) { c.eyeOn = who; c.eyeTill = t + 1.6; } if (c.nice < t && C.calm > .55 && c.blocked > .7 && !C.wild && c.mood < .4) { c.nice = t + 9; act1(c, t, 'seatGo'); } } // you first
+    else if (c.vv > 1.5 && c.offU >= 1 && c.offT === 0) c.backs = 0;
+    if (!held && c.held && c.vv > 1) { if (C.calm > .45 && c.mood < .4 && !c.pass && c.offT === 0 && hash(c.seed, c.horns, 21) < .6) act1(c, t, 'seatThanks'); c.held = null; } // you made room
+    if (held && !red && c.blocked > (C.wild ? .5 : .9 + C.calm * 3.6) && t > c.honkAt) { const T = TEMPER[C.wild ? 2 : C.calm > .66 ? 0 : C.calm > .3 ? 1 : 2]; toot(c, t, C.wild ? 1.7 : .3 + (1 - C.calm) * .7, T[Math.floor(hash(c.seed, c.horns, 3) * T.length)]); }
+    if (what === 1 && most < vr * .5 && c.vv > 2 && t > c.honkAt) toot(c, t, .4, C.calm < .5 ? 'seatPalm' : 'seatFlinch'); // whoa
+    if (c.offT === 0 && c.offU >= 1 && !back && (what === 1 || what === 2) && Math.abs(c.yaw) < .05 && t > c.waitTill && !red && (held && hv < 1.6 && c.blocked > wait || c.slow > wait * .8 + .4)) { // round it, then
+      const need = (what === 1 ? 2.2 : 3.3) + (c.key === 'bus' ? 1.6 : 0); if (g < need && held && c.backs < 3) { c.backs++; c.backTill = t + 2.6; } else if (t > (c.tryAt || 0) || t < c.tryAt - 9) { c.tryAt = t + .35; way(c, who, what, t, held, g); }
+    } else if (c.offT !== 0 && c.offU >= 1) {
+      const to = c.rx, p = c.pass, sharp = p && !p.kind && p.car; if (c.vv > .8 && strip(c, to, c.z - c.hl - (sharp ? 1.5 : 2.6), c.z + c.hl + 9, true)) { c.off0 = c.off; c.offT = 0; c.offU = 0; c.offD = Math.max(sharp ? 7 : 9, c.vv * (sharp ? 1.3 : 1.9)); c.sig = sharp ? 0 : Math.sign(c.rx - c.x); if (sharp && !p.hot && hash(c.seed, c.horns, 23) < .6) c.tap = t + 1.7; c.pass = null; c.backs = 0; } // right in front of your bumper, and a touch of the brake
+    } if (c.offU >= 1 && t > c.ask + .3) c.sig = 0;
+    const p = c.pass; if (p && !p.seen && p.who.z - c.z < c.hl * .5 + 1) { p.seen = true; c.eyeOn = p.who; c.eyeTill = t + (p.kind ? 1.1 : 2.8); const left = p.who.x > c.x; if (p.hot) { toot(c, Math.max(t, c.honkAt), .7, left ? 'seatFist' : 'seatPalm'); } else act1(c, t, p.kind ? (hash(c.seed, c.horns, 25) < .35 ? 'seatThanks' : null) : 'seatGlare'); }
     // Hopelessly late and nobody looks: be where one should be
-    if ((c.lag > 2.5 || c.offT !== 0 && c.offU >= 1) && !busy(c) && c.dist > 26 && !seen(c.x, c.z, c.hl)) { const lag = c.lag; reference(c, t); if (Math.hypot(c.rx - cam.x, c.rz - cam.z) > 26 && !seen(c.rx, c.rz, c.hl) && !bump(c, c.rx, c.rz, c.ryaw) && strip(c, c.rx, c.rz - c.hl - .5, c.rz + c.hl + .5, false)) { c.lag = c.off = c.offT = 0; c.offU = 1; c.fresh = true; c.vv = Math.abs(c.rv); set(c, c.rx, c.rz, c.ryaw, c.rv); } else { c.lag = lag; reference(c, t - lag); } }
+    if ((c.lag > 2.5 || c.offT !== 0 && c.offU >= 1) && !busy(c) && c.dist > 26 && !seen(c.x, c.z, c.hl)) { const lag = c.lag; reference(c, t); if (Math.hypot(c.rx - cam.x, c.rz - cam.z) > 26 && !seen(c.rx, c.rz, c.hl) && !bump(c, c.rx, c.rz, c.ryaw) && strip(c, c.rx, c.rz - c.hl - .5, c.rz + c.hl + .5, false)) { c.lag = c.off = c.offT = 0; c.offU = 1; c.fresh = true; c.pass = null; c.sig = c.jx = c.jv = c.backs = 0; c.vv = Math.abs(c.rv); set(c, c.rx, c.rz, c.ryaw, c.rv); } else { c.lag = lag; reference(c, t - lag); } }
   }
   const set = (c, x, z, yaw, v) => { c.x = x; c.z = z; c.yaw = yaw; c.v = v; };
   const busy = (c) => { if (!c.R) return false; for (const T of c.R.tracks) if (T.i === c.c.i && c.e > T.t - 2 && c.e < (T.end || T.t + 6)) return true; return false; };
 
   // ───────────────────────── springs, doors, windows ─────────────────────────
   function live(c, t, dt) {
-    if (c.fresh || dt <= 0) { c.px = c.x; c.pz = c.z; c.pyaw = c.yaw; c.pv = c.v; if (c.fresh) { c.acc = c.pitch = c.roll = c.steer = 0; c.still = Math.abs(c.v) < .05 ? 3 : 0; } c.fresh = false; }
+    if (c.fresh || dt <= 0) { c.px = c.x; c.pz = c.z; c.pyaw = c.yaw; c.pv = c.v; if (c.fresh) { c.acc = c.pitch = c.roll = c.steer = c.pv2 = c.rv2 = 0; c.still = Math.abs(c.v) < .05 ? 3 : 0; } c.fresh = false; }
     const v = c.v, k = (r) => 1 - Math.exp(-dt * r); if (dt > 0) c.acc += (clamp((v - c.pv) / dt, -9, 6) - c.acc) * k(9); const turned = dt > 0 ? wrap(c.yaw - c.pyaw) / dt : 0; c.still = Math.abs(v) < .06 ? c.still + dt : 0; c.spin = (c.spin + v * dt / c.S.r) % TAU;
-    const P = c.pose, own = c.claimed; if (own) c.brake = P.brake; else { const m = -c.acc * (c.key === 'bus' ? .003 : .0062); c.pitch += (clamp(m, -.035, .045) - c.pitch) * k(7); c.roll += (clamp(v * turned * .0075, -.045, .045) - c.roll) * k(6); if (Math.abs(v) > .25) c.steer += (clamp(Math.atan(c.wheelbase * turned / v), -.55, .55) - c.steer) * k(8); c.brake = c.moves && !c.loose && (c.bits & F.BRAKE || c.acc < -.9 || c.odd && c.vv < .05) ? 1 : 0; }
+    const P = c.pose, own = c.claimed; if (own) c.brake = P.brake; else { const m = -c.acc * (c.key === 'bus' ? .003 : .0062); const h = Math.min(dt, .04); c.pv2 += ((clamp(m, -.035, .048) - c.pitch) * 95 - c.pv2 * 11) * h; c.pitch += c.pv2 * h; c.rv2 += ((clamp(v * turned * .0075, -.045, .045) - c.roll) * 80 - c.rv2 * 10) * h; c.roll += c.rv2 * h; if (Math.abs(v) > .25) c.steer += (clamp(Math.atan(c.wheelbase * turned / v), -.55, .55) - c.steer) * k(8); c.brake = c.moves && !c.loose && (c.bits & F.BRAKE || c.acc < -.9 || c.odd && c.vv < .05) ? 1 : 0; }
     let d0 = own ? P.door : 0, d1 = 0, d2 = 0, open = c.c && c.c.open && !c.loose ? 1 : 0; const R = c.R;
     if (R && !own && !c.loose) {
       for (const D of R.doors) { if (D.i !== c.c.i || c.e < D.t0 || c.e > D.t1 + .6) continue; if (D.k >= 0 && !(R.tracks[D.k] && R.tracks[D.k].show)) continue; const a = ss(D.t0, D.t0 + .55, c.e) * (1 - ss(D.t1, D.t1 + .38, c.e)) * (1 - .30 * clamp(Math.abs(v) / 5) * (.6 + .4 * Math.sin(c.e * 5.2))); // left open on the move, it swings
@@ -160,7 +218,7 @@ export function build(ctx) {
   const put = (m, X) => { if (m && m.count < m.instanceMatrix.count) X.toArray(m.instanceMatrix.array, m.count++ * 16); };
   const local = (x, y, z, rx, ry, rz) => { T1.makeRotationFromEuler(E.set(rx, ry, rz)); T1.elements[12] = x; T1.elements[13] = y; T1.elements[14] = z; return T1; };
   function lamp(c, far, t) {
-    const b = c.loose || c.parked ? 0 : c.bits, on = (t * 1.35 + (c.seed % 97) * .37) % 1 < .55, haz = b & F.HAZARD; let brake = c.brake, left = on && (b & F.LEFT || haz), right = on && (b & F.RIGHT || haz), back = c.claimed ? c.v < -.2 : b & F.REVERSE, flash = b & F.FLASH || c.horn;
+    const b = c.loose || c.parked ? 0 : c.bits, on = (t * 1.35 + (c.seed % 97) * .37) % 1 < .55, haz = b & F.HAZARD || t < c.waitTill && !c.claimed; let brake = c.brake, left = on && (b & F.LEFT || haz || c.sig > 0), right = on && (b & F.RIGHT || haz || c.sig < 0), back = c.claimed ? c.v < -.2 : b & F.REVERSE || c.v < -.2 && t < c.backTill, flash = b & F.FLASH || c.horn || t < c.flashTill && ((c.flashTill - t) * 3.4) % 1 > .45;
     if (c.claimed) { left = right = false; flash = c.horn; } else if (c.horn && !(((t - c.hornFrom) / .42) % 1 < .62)) flash = false; if (!brake && !left && !right && !back && !flash) return;
     for (const l of c.S.lamps) {
       const n = l[0], rear = n === 'brake' || n === 'turn' || n === 'reverse'; if (n === 'brake' ? !brake : n === 'reverse' ? !back : n === 'flash' ? !flash : !left && !right) continue; const C = LAMP[n];
@@ -205,6 +263,7 @@ export function build(ctx) {
       if (clip) { if (o.clip2) { o.clip = w.base; o.phase = ph; } o.clip2 = clip; o.phase2 = L[clip].once ? Math.min(1, u / L[clip].dur) : u / L[clip].dur; o.mix = ss(0, .28, u) * (1 - ss(len - .32, len, u)); }
       // Eyes: on whoever is meant, on you when you stand in the way, on an arm in the air
       const P = ctx.player; if (R) for (const y of R.eyes) if (y.i === i && c.e > y.t0 && c.e < y.t1) { const q = byId.get(100 + c.c.p * 32 + y.j); if (q && q.on) { at(q, q.seat[0], q.seat[2], eyes); eyes.y = 1.42; o.gaze = eyes; o.gazeK = .9; } }
+      if (c.eyeOn && t < c.eyeTill) { const q = c.eyeOn; if (Math.hypot(q.x - c.x, q.z - c.z) < 18) { eyes.x = q.x; eyes.z = q.z; eyes.y = q.hl ? 1.35 : 1.6; o.gaze = eyes; o.gazeK = 1; } }
       if (c.angry && P && !P.inside && Math.hypot(P.x - c.x, P.z - c.z) < 12) { eyes.x = P.x; eyes.z = P.z; eyes.y = 1.6; o.gaze = eyes; o.gazeK = 1; }
     } }; return w;
   }
@@ -314,7 +373,7 @@ export function build(ctx) {
   // ───────────────────────── every frame ─────────────────────────
   ctx.tick((t, dt, camera) => {
     // The city's shadow map is drawn once, on the first frame. Stay out of it, or cars would leave shadows behind.
-    if (frames < 2) { frames++; return; } const cam = camera.position, n = Math.floor(t / CYCLE); if (Math.abs(t - now) > 2) { for (const s of shows) { s.w.inCar = false; if (s.fn && s.w.over === s.fn) s.w.over = null; } shows.length = 0; for (const c of act) { if (c.R) for (const T of c.R.tracks) T.show = undefined; c.lag = 0; c.away = false; c.honkAt = 0; c.hornTill = -9; c.actT = -99; c.fresh = true; } } now = t; dt = clamp(dt, 0, .1);
+    if (frames < 2) { frames++; return; } const cam = camera.position, n = Math.floor(t / CYCLE); if (Math.abs(t - now) > 2) { for (const s of shows) { s.w.inCar = false; if (s.fn && s.w.over === s.fn) s.w.over = null; } shows.length = 0; for (const c of act) { if (c.R) for (const T of c.R.tracks) T.show = undefined; c.lag = 0; c.away = false; c.honkAt = 0; c.hornTill = c.evAt = c.eyeTill = c.flashTill = c.waitTill = c.tail = c.tap = c.ask = c.backTill = c.jTill = -9; c.actT = -99; c.then = c.pass = c.held = null; c.nice = c.sig = c.jx = c.jv = c.jt = 0; c.fresh = true; } } now = t; dt = clamp(dt, 0, .1);
     if (n !== cycle) { muster(n); ready = false; }
     // Plan ahead: everything that is missing now, a few milliseconds a frame; what the next light brings, in between.
     if (!ready) { const t0 = performance.now(); while (!(ready = !prepare(n)) && performance.now() - t0 < 9); } else if (++turn % 5 === 0) prepare(n + 1);
@@ -324,6 +383,7 @@ export function build(ctx) {
     for (const w of ctx.crowd?.list || []) if (w.x !== undefined && w.x > -6.35 && w.x < 5.35 && w.body && !w.inCar && Math.abs(w.z - cam.z) < 75) folk.push(w); if (P && P.on && !P.inside && P.x > -6.5 && P.x < 5.5 && (P.y || 0) < 1) folk.push(P);
     for (let i = 0; i < hazards.length + late.length; i++) { const h = i < hazards.length ? hazards[i] : late[i - hazards.length], c = h.mine ? h : byId.get(h.id); if (!h.mine && !(c && c.claimed && Math.abs(c.x - h.x) + Math.abs(c.z - h.z) < 8)) alien.push(h); }
     for (const c of act) if (c.on && c.odd) odd.push(c); for (const c of parked) if (c.claimed || c.loose) { odd.push(c); alien.push(c); }
+    rogues.length = asks.length = 0; for (const c of act) if (c.claimed && c.on) rogues.push(c); else if (c.on && t - c.ask < .4 && t >= c.ask) asks.push(c); for (const c of parked) if (c.claimed) rogues.push(c); for (const r of rogues) { const v = Math.abs(r.v); if (dt > 0) r.dec += ((r.lastV - v) / dt - r.dec) * (1 - Math.exp(-dt * 10)); r.lastV = v; }
     for (const c of act) { if (c.claimed) continue; if (c.loose) { home(c, t, cam); continue; } drive(c, t, dt, cam); } for (const c of parked) if (c.loose) home(c, t, cam);
 
     for (const m of all) m.count = 0; close.length = 0; cars.length = 0; for (const c of parked) cars.push(c); for (const c of act) if (c.on) cars.push(c);

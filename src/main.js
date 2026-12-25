@@ -42,9 +42,11 @@ async function boot() {
   };
   for (const b of Object.values(BUILDINGS)) collide.poly(b.poly);
 
-  const parts = ['ground', 'landmarks', 'west', 'east', 'backdrop', 'signs', 'storefronts', 'props', 'traffic', 'streetlife', 'trash', 'deliveries', 'fame'];
+  const parts = ['ground', 'landmarks', 'west', 'east', 'backdrop', 'signs', 'storefronts', 'props', 'hideout', 'traffic', 'streetlife', 'trash', 'deliveries', 'fame'];
+  let solids = [];
   for (let i = 0; i < parts.length; i++) {
     progress((i + .5) / parts.length * .6); await idle();
+    if (parts[i] === 'fame') solids = world.children.filter((m) => m.isMesh && !m.isInstancedMesh && m.geometry.attributes.position && m.material.depthWrite && !m.material.transparent); // the last part moves every round
     const had = new Set(world.children); (await import(`./city/${parts[i]}.js`)).build(ctx);
     if (!LOOSE.has(parts[i])) for (const m of world.children) if (!had.has(m) && m.isMesh && !m.isInstancedMesh && m.geometry.attributes.position) leaning.push(m.geometry);
   }
@@ -56,7 +58,7 @@ async function boot() {
   if (wallDecals.b.count) { const w = new THREE.Mesh(wallDecals.b.geometry(), paint({ map: wallDecals.texture(), alphaTest: .5 })); w.receiveShadow = true; leaning.push(w.geometry); world.add(w); }
   for (const g of new Set(leaning)) lean(g);
 
-  progress(.62); await idle();
+  progress(.62); await idle(); try { (await import('./city/edges.js')).edges(solids, collide); solids = null; } catch (e) { console.error('Edges:', e); }
   const walkers = ctx.walkers = buildWalkers({ low }); let strays = await guests('./game/strays.js', 'registerStrays'), visitors = await guests('./game/visitors.js', 'registerVisitors'), crowd;
   progress(.66); await idle();
   { const before = new Set(world.children), cap = walkers.length + 90;
@@ -65,7 +67,7 @@ async function boot() {
       if (!strays && !visitors) throw e; console.error('Left out: strays and visitors.', e); strays = visitors = null; for (const k of Object.keys(PEOPLE)) if (k.includes(':')) delete PEOPLE[k];
       for (const m of [...world.children]) if (!before.has(m)) world.remove(m); crowd = new Crowd(world, PEOPLE, cap, ctx);
     } }
-  ctx.crowd = crowd; const player = ctx.player = new Player(camera, canvas, collide, movers);
+  ctx.crowd = crowd; const player = ctx.player = new Player(camera, canvas, collide, movers); player.fend = (p, y) => crowd.fend(p, y);
 
   const lens = () => { const w = innerWidth, h = innerHeight; camera.aspect = w / h; camera.fov = w > h ? 62 : 74; camera.updateProjectionMatrix(); };
   const fit = () => { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio || 1, low ? 1.25 : 1.6); renderer.setPixelRatio(pr); renderer.setSize(w, h, false); post.size(w, h, pr); lens(); };

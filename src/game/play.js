@@ -16,6 +16,7 @@ import { PEOPLE } from '../people.js';
 import { buildWalkers } from '../paths.js';
 import { TRASH } from '../city/trash.js';
 import { FURNITURE } from '../city/props.js';
+import { hideoutOf } from '../city/hideout.js';
 import { Happenings, boneMatrix } from './happenings.js';
 import { Brain, pickTarget } from './brain.js';
 import { playBriefing } from './briefing.js';
@@ -390,13 +391,13 @@ export class Play {
   getUp(t) { this.mode = 'hunt'; this.help = 0; const B = this.brain; if (B) { B.hp = .5; B.lastHurt = t; } }
   take(i) {
     if (this.mode !== 'hunt') return; this.wheel.leave(true); this.drawn = false; this.arms?.hide(); this.back = i.back; const P = this.player;
-    try { this.c = startCaptivity({ ctx: this.inner, seed: i.seed, kind: i.kind, ammo: Math.min(MAG, i.ammo), vanSpot: i.vanSpot, target: this.quarry, targetKind: this.kind }); } catch (e) { console.error('Switched off: captivity.', e); this.c = null; P.place(i.back[0], i.back[1]); this.veil = 1; this.dark = 0; return; }
+    try { this.c = startCaptivity({ ctx: this.inner, seed: i.seed, kind: i.kind, ammo: Math.min(MAG, i.ammo), vanSpot: i.vanSpot, target: this.quarry, targetKind: this.kind, hideout: i.kind === 'cell' ? hideoutOf(this.R[0], this.R[1]) : -1 }); } catch (e) { console.error('Switched off: captivity.', e); this.c = null; P.place(i.back[0], i.back[1]); this.veil = 1; this.dark = 0; return; }
     this.spot = i.vanSpot; this.heldAt = clock(); this.mode = 'held'; P.place(i.back[0], i.back[1]); P.eyes = false; P.dyaw = P.dpitch = 0; this.pressed = this.trigger = false;
   }
-  /** Out of the cell, the box or the van: back on the pavement, out of the dark. */
+  /** Out of the cell, the box or the van: back on the pavement. Out of the cell without a cut: you already stand there. */
   release(dead = false) {
-    const c = this.c, P = this.player; this.c = null; if (c) { if (c.kind === 'coffin') this.mag = clamp(c.ammo, 0, MAG); try { c.dispose(); } catch (e) { console.error(e); } }
-    this.mode = dead ? 'out' : 'hunt'; if (dead) this.downAt = clock(); this.world.visible = true; P.eyes = true; P.place(this.back[0], this.back[1], this.back[0] < 0 ? -PI / 2 : PI / 2); P.pitch = 0; P.dyaw = P.dpitch = 0; this.fit(); this.veil = 1; this.dark = 0; this.camera.up.set(0, 1, 0);
+    const c = this.c, P = this.player, walked = !dead && !!c && !!c.outside && c.state === 'out'; this.c = null; if (c) { if (c.kind === 'coffin') this.mag = clamp(c.ammo, 0, MAG); try { c.dispose(); } catch (e) { console.error(e); } }
+    this.mode = dead ? 'out' : 'hunt'; if (dead) this.downAt = clock(); this.world.visible = true; P.eyes = true; P.place(this.back[0], this.back[1], walked ? 0 : this.back[0] < 0 ? -PI / 2 : PI / 2); P.pitch = 0; P.dyaw = P.dpitch = 0; this.fit(); this.veil = walked ? 0 : 1; this.dark = 0; this.camera.up.set(0, 1, 0);
   }
 
   // ---- each frame --------------------------------------------------------------------------------------------
@@ -483,7 +484,8 @@ export class Play {
     try {
       const armed = c.kind === 'coffin' && c.ammo > 0; if (this.trigger) { if (armed) c.shoot(); else I.press = true; } else if (!armed && P.held.has('fire')) I.hold = true; this.trigger = false;
       c.update(t, dt, C, I); this.world.visible = false; U.uTime.value = t; U.uCam.value.copy(C.position);
-      const eye = c.feedCam; if (eye) { this.sun.follow(eye.position.x, eye.position.z); this.wheel.carry(dt); this.scenery(t, dt, eye); if (this.c === c) c.feeds(this.renderer, this.scene); this.world.visible = false; } else this.think(t, dt);
+      const eye = c.feedCam; if (eye) { this.sun.follow(eye.position.x, eye.position.z); this.wheel.carry(dt); this.scenery(t, dt, eye); if (this.c === c) c.feeds(this.renderer, this.scene); this.world.visible = false; }
+      else if (c.outside) { this.world.visible = true; this.sun.follow(C.position.x, C.position.z); this.wheel.carry(dt); this.scenery(t, dt, C); } else this.think(t, dt); // the door is open: there is the street
       if (this.c !== c) return; if (c.state === 'out') this.release(); else if (c.state === 'dead') this.release(true);
     } catch (e) { console.error('Switched off: this captivity.', e); this.release(); }
   }

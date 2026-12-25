@@ -64,6 +64,7 @@ import { LEAN } from '../style.js';
 import { PEOPLE } from '../people.js';
 import { buildWalkers, dice, fallen, kin, PHONE_CLIPS, Tour, walkGrid } from '../paths.js';
 import { LOOKS } from './looks.js';
+import { HIDEOUTS, hideoutOf } from '../city/hideout.js';
 
 // ---------------------------------------------------------------------------------------------------------
 // EVERYTHING YOU CAN TUNE. Seconds and metres. Lists of four are for 1, 2, 3 and 4 players.
@@ -642,6 +643,7 @@ const deadly = (T) => DECK[T.id].tone === 'deadly' || DECK[T.id].tone === 'grab'
 
 export class Brain {
   constructor({ seed, round = 0, walkers, happenings = null, solo = true, collide = null, movers = null }) {
+    this.hide = hideoutOf(seed, round); // the bunker of this game
     this.seed = hash(seed, round); this.walkers = walkers; this.happenings = happenings; this.solo = solo; this.movers = movers;
     if (collide) this.collide = collide; else { this.collide = new Collide(); for (const b of Object.values(BUILDINGS)) this.collide.poly(b.poly); }
     this.grid = walkGrid(this.collide); this.grid.reset(); this.shy = new Map(); this.pose = null; this.target = new Target(this.seed, pickTarget(seed, round)); this.target.grid = this.grid; this.id = null; this.n = 1; this.dt = 0; this.rnd = null;
@@ -879,7 +881,7 @@ export class Brain {
     const r = rng(hash(T.seed, 'kind')), friends = this.players.some((p) => p !== me && p.state === 'hunt'), mins = since(t, this.begun) / 60, C = TUNE.captive;
     const w = { van: (T.id === 'vangrab' ? 2.6 : .8) * (friends ? 1.4 : .7), coffin: (me.ammo ?? 6) >= C.coffinAmmo ? .25 + (this.alone ? .5 : 0) + this.heat * .5 + Math.min(.6, mins / 8) : 0, cell: 1 + (this.toTarget < 25 ? .6 : 0) }; if (this.lastKind) w[this.lastKind] *= .15;
     let k = r() * (w.van + w.coffin + w.cell); const kind = (k -= w.van) < 0 ? 'van' : (k -= w.coffin) < 0 ? 'coffin' : 'cell'; this.lastKind = kind;
-    const spot = this.vanSpot(r), back = kind === 'van' ? this.beside(spot) : this.exitSpot(r, me); this.captives.set(this.id, { kind, t, x: spot[0], z: spot[1], yaw: spot[2] }); this.heldT = t; this.luckN = 0;
+    const spot = this.vanSpot(r), H = HIDEOUTS[this.hide], back = kind === 'van' ? this.beside(spot) : kind === 'cell' && H ? [H.x, H.z - 1.25] : this.exitSpot(r, me); this.captives.set(this.id, { kind, t, x: spot[0], z: spot[1], yaw: spot[2] }); this.heldT = t; this.luckN = 0;
     this.share('held', kind, r2(t), r2(spot[0]), r2(spot[1]), r2(spot[2])); this.say({ type: 'taken', kind, seed: hash(T.seed, 'inside'), ammo: me.ammo ?? 0, vanSpot: spot, back }); for (const o of this.threats) if (o.own && o !== T && o.phase < AFTER) this.phase(o, AFTER, t); this.queue.length = 0;
   }
   /** Kerbs of the cross streets that parked cars and steam stacks leave free. */
@@ -888,7 +890,7 @@ export class Brain {
     return L.length ? L[Math.floor(r() * L.length) % L.length] : [38, 3.7, -Math.PI / 2];
   }
   beside([x, z]) { const s = this.streetOf({ x, z }) || STREETS[3], side = z > s.z ? 1 : -1; for (const dx of [0, 2.5, -2.5, 5, -5]) for (const o of [s.road + 1.2, s.road + 2.2, s.road + 3]) if (this.standable(x + dx, s.z + side * o)) return [x + dx, s.z + side * o]; return [x, s.z + side * (s.road + 2)]; }
-  /** Back on the street after the cell or the coffin: on the pavement, well away from where it happened. */
+  /** Back on the street after the coffin (the cell has its own door in the city): on the pavement, well away from where it happened. */
   exitSpot(r, me) { for (let i = 0; i < 60; i++) { const L = r() < .5 ? -11.4 : 10.6, z = -220 + r() * 440, x = L + (r() - .5) * 2; if (this.standable(x, z) && Math.hypot(x - me.x, z - me.z) > 70) return [x, z]; } return [-17, -88.7]; }
 
   // ---- threats: birth, phases, end ---------------------------------------------------------------------

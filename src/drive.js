@@ -78,14 +78,14 @@ export class Drive {
     this.touch(dt);
     const y = this.level(); this.y = this.high.to(y, y > this.high.x ? 17 : 13, dt); this.pitch.to(clamp(-(this.u - u0) / dt * .0055, -.045, .055) + this.slope, 9, dt); this.roll.to(clamp(this.u * this.r * .0065, -.06, .06), 8, dt);
   }
-  /** Walls, posts, other cars, people. Three discs along the car feel for them. */
+  /** Walls, posts, other cars, people. Discs along the car feel for them, and a small one in each corner. */
   touch(dt) {
-    const c = this.car, C = this.ctx.collide, R = c.hw, reach = c.len / 2 - R, p = this.p, B = BOUNDS;
+    const c = this.car, C = this.ctx.collide, W = c.hw, reach = c.len / 2 - W, p = this.p, B = BOUNDS;
     // Other traffic, and what the street reported a frame ago: scene cars, the threats' cars, a cart.
     const near = this.close; near.length = 0; const add = (h) => { if (h.id !== c.id && h !== this.haz && Math.abs(h.x - this.x) + Math.abs(h.z - this.z) < 14 + (h.hl ?? h.len / 2)) near.push(h); };
     for (const h of this.T?.cars || []) add(h); for (const h of this.ctx.hazards || []) if (h.cart || Math.abs(h.x - this.x) + Math.abs(h.z - this.z) > 2) add(h); // nearer than that it is this very car
-    for (const l of [reach, 0, -reach]) {
-      const s = Math.sin(this.yaw), k = Math.cos(this.yaw), x = this.x + s * l, z = this.z + k * l; p.x = x; p.z = z; C.resolve(p, R); let vx = 0, vz = 0;
+    for (let i = 0; i < 9; i++) {
+      const corner = i > 4, R = corner ? .30 : W, l = corner ? (i < 7 ? 1 : -1) * (c.len / 2 - R) : reach * (1 - i / 2), b = corner ? (i % 2 ? 1 : -1) * (W - R) : 0, s = Math.sin(this.yaw), k = Math.cos(this.yaw), x = this.x + s * l + k * b, z = this.z + k * l - s * b; p.x = x; p.z = z; C.resolve(p, R); let vx = 0, vz = 0;
       for (const h of near) { const hl = h.hl ?? h.len / 2, hs = Math.sin(h.yaw), hk = Math.cos(h.yaw), dx = p.x - h.x, dz = p.z - h.z, q = dx * hs + dz * hk, a = dx * hk - dz * hs, oq = hl + R - Math.abs(q), oa = h.hw + R - Math.abs(a); if (oq <= 0 || oa <= 0) continue; if (oa < oq) { const g = a < 0 ? -oa : oa; p.x += hk * g; p.z -= hs * g; } else { const g = q < 0 ? -oq : oq; p.x += hs * g; p.z += hk * g; } vx = hs * (h.v || 0); vz = hk * (h.v || 0); }
       p.x = clamp(p.x, B.xMin + R, B.xMax - R); p.z = clamp(p.z, B.zMin + R, B.zMax - R);
       if (groundY(p.x + s * Math.sign(l) * R * .8, p.z + k * Math.sign(l) * R * .8) - this.y > .42) p.z += .02; // steps are not a road: the red ones fall away to the south

@@ -1884,6 +1884,32 @@ const seatLookBack = seated({ // the right arm over the other seat, the whole ba
   body: [[0, 0, 0, 0, 0, 0, 0], [.7, .02, -.20, .02, .02, -.24, .02], [2.0, .02, -.20, .02, .02, -.24, .02], [2.75, 0, 0, 0, 0, 0, 0]], see: [[0, 0, 0], [.08, -1.10, .02], [1.65, 0, 0]], blink: [.15, 1.30, 1.75],
 });
 
+// What you do to them on the road, and what they make of it.
+const seatFlinch = seated({ // whoa: back into the seat, elbows locked, shoulders at the ears, and slowly out of it
+  ...steer([[0, 0], [.16, -.16], [.42, .10], [.80, 0], [1.5, 0]]), hip: [[0, 0, 0, 0], [.14, -.07, 0, 0], [.60, -.05, 0, 0], [1.45, 0, 0, 0]], body: [[0, 0, 0, 0, 0, 0, 0], [.14, -.07, .02, 0, -.06, .02, 0], [.38, .05, 0, 0, .05, 0, 0], [.75, -.02, 0, 0, -.02, 0, 0], [1.5, 0, 0, 0, 0, 0, 0]], see: [[0, 0, 0], [.05, 0, -.03], [1.0, 0, 0]], blink: [.10, .95],
+  also(P, t) { const k = swell(.02, .14, .55, 1.4)(t); P.move('lUpperArm', 0, .022 * k, 0); P.move('rUpperArm', 0, .022 * k, 0); P.rot('head', .06 * swell(.14, .32, .4, .75)(t) - .05 * k, 0, 0); },
+});
+const seatShake = seated({ // no word, only the head, twice, and a breath
+  body: [[0, 0, 0, 0, 0, 0, 0], [.7, .02, 0, 0, .03, 0, 0], [1.7, -.02, 0, 0, -.03, 0, 0], [2.4, 0, 0, 0, 0, 0, 0]], see: [[0, 0, 0], [1.75, 0, .10], [2.2, 0, 0]], blink: [.30, 1.70], also(P, t) { P.rot('head', .05 * swell(.1, .5, 1.6, 2.2)(t), .20 * wobble(t, 1.35, .25, .55, 1.35, 1.75), 0); },
+});
+const slam = off(rim(1.10, 'straight'), .010, .085, -.030), rest = rim(1.05, 'straight');
+const seatSlap = seated({ // the flat hand on top of the wheel, twice, the second time for good
+  r: [here, [.22, 1, ...slam], [.33, 1, ...rest], [.40, 1, ...rest], [.62, 1, ...slam], [.72, 1, ...rest], [1.10, 1, ...rest], [1.70, 1, ...HOLD]], body: [[0, 0, 0, 0, 0, 0, 0], [.22, -.02, .02, 0, -.03, .03, 0], [.33, .04, .01, 0, .05, .02, 0], [.62, -.02, .02, 0, -.03, .03, 0], [.72, .06, .01, 0, .07, .02, 0], [1.10, .04, .01, 0, .05, .02, 0], [1.75, 0, 0, 0, 0, 0, 0]],
+  see: [[0, 0, 0], [.85, 0, -.06], [1.4, 0, 0]], blink: [.32, .71], also(P, t) { const k = Math.max(swell(.30, .34, .36, .52)(t), swell(.69, .73, .76, 1.05)(t)); P.rot('head', .07 * k, 0, 0); },
+});
+const BECK = [[.255, .455, .335], [-.30, 1, .15], [-1, -.10, -.10], 'soft', [.80, -1, -.20]], SWEEP = [[.090, .470, .350], [-.95, .55, .10], [-.45, .10, -1], 'soft', [.80, -1, -.10]];
+const seatGo = seated({ // go on, you first: one hand draws a line across the windscreen, twice, with a nod
+  r: [here, [.35, 1, ...BECK], [.62, 1, ...SWEEP], [.98, 1, ...BECK], [1.26, 1, ...SWEEP], [1.95, 1, ...HOLD]], body: [[0, 0, 0, 0, 0, 0, 0], [.6, .02, .03, 0, .02, .04, 0], [1.3, .02, .03, 0, .02, .04, 0], [2.0, 0, 0, 0, 0, 0, 0]], see: [[0, 0, 0], [.10, 0, -.02], [1.6, 0, 0]], blink: [.55, 1.60], also(P, t) { P.rot('head', .10 * (swell(.45, .62, .66, .90)(t) + swell(1.10, 1.26, 1.30, 1.60)(t)), 0, .05 * swell(.2, .5, 1.4, 1.8)(t)); },
+});
+const THANK = [[.225, .490, .345], [-.05, 1, .05], [-.05, 0, 1], 'straight', [.80, -1, -.20]];
+const seatThanks = seated({ // the hand up from the wheel for a moment
+  r: [here, [.30, 1, ...THANK], [.85, 1, ...off(THANK, 0, .012, 0)], [1.35, 1, ...HOLD]], body: [[0, 0, 0, 0, 0, 0, 0], [.4, .01, 0, 0, .02, 0, 0], [1.4, 0, 0, 0, 0, 0, 0]], see: [[0, 0, 0], [.10, 0, -.02], [1.1, 0, 0]], blink: [.95], also(P, t) { P.rot('head', .10 * swell(.32, .50, .56, .82)(t), 0, 0); },
+});
+const seatGlare = seated({ // slowly past, one hand on top of the wheel, the other palm turned up, and the head goes on shaking
+  r: [here, [.40, 1, ...rim(1.05, 'hold')], [2.60, 1, ...rim(1.05, 'hold')], [3.10, 1, ...HOLD]], l: [here, [.55, 1, ...ASK], [1.00, 1, ...off(ASK, .015, .030, 0)], [1.50, 1, ...ASK], [2.20, 1, ...HOLD]], body: [[0, 0, 0, 0, 0, 0, 0], [.5, -.02, .05, 0, -.02, .06, 0], [2.4, -.02, .05, 0, -.02, .06, 0], [3.1, 0, 0, 0, 0, 0, 0]],
+  see: [[0, 0, 0]], blink: [1.30, 2.75], also(P, t) { P.rot('head', .03, .11 * wobble(t, 1.0, .7, 1.1, 2.3, 2.8), .06 * swell(.3, .7, 2.2, 2.9)(t)); },
+});
+
 const ACTIONS = [ // [name, frames, seconds, pose, once, touch]: touch = arms that rest on their own body on purpose
   ['aim', 48, 4.4, aim], ['fire', 26, .55, fire, true], ['hurt', 32, 1.05, hurt, true, 'l'], ['fall', 52, 1.55, fall, true], ['dead', 4, 6, dead, false, true], ['cower', 52, 3.6, cower, false, true], ['phone', 64, 6.4, phone, false, 'r'], ['point', 44, 2.8, point],
   ['handsUp', 40, 4.2, handsUp], ['grab', 40, 1.9, grab], ['argue', 76, 5.2, argue], ['dance', 60, 2.3, dance], ['sit', 44, 7.5, sit, false, true], ['film', 44, 7.0, film],
@@ -1899,6 +1925,7 @@ const MORE = [
   ['fall2', 52, 1.7, fall2, true, true], ['dead2', 4, 6, lyingAfter(fall2), false, true], ['fall3', 52, 1.7, fall3, true, true], ['dead3', 4, 6, lyingAfter(fall3), false, true], ['handStop', 40, 2.2, handStop, true], ['angryArms', 52, 2.6, angryArms, true], ['cower2', 52, 3.8, cower2, false, true], ['rage', 72, 4.2, rage],
   ['seatDrive', 64, 8, seatDrive], ['seatDrive2', 48, 6, seatDrive2], ['seatWait', 64, 8, seatWait, false, true], ['seatPhone', 56, 7, seatPhone, false, 'l'], ['seatPassenger', 56, 8, seatPassenger, false, true],
   ['seatHonk', 30, .95, seatHonk, true], ['seatFist', 44, 2.4, seatFist, true], ['seatWave', 40, 2.2, seatWave, true], ['seatPalm', 40, 2.0, seatPalm, true], ['seatLeanOut', 44, 2.7, seatLeanOut, true], ['seatLookBack', 44, 2.8, seatLookBack, true],
+  ['seatFlinch', 36, 1.55, seatFlinch, true], ['seatShake', 44, 2.4, seatShake, true], ['seatSlap', 40, 1.8, seatSlap, true], ['seatGo', 42, 2.05, seatGo, true], ['seatThanks', 32, 1.45, seatThanks, true], ['seatGlare', 52, 3.2, seatGlare, true],
 ];
 
 // He walks with his weight, shoulders rolling, head a little down. She walks upright with a crisp heel, and coat and hair follow.

@@ -13,6 +13,7 @@ export class Player {
     this.keys = new Set(); this.stick = null; this.look = null; this.drag = false; this.p = { x: 0, z: 0 };
     /** act(name, down): 'fire' | 'draw' | 'reload' | 'picture' | 'press' | 'car' | 'view' */
     this.act = null;
+    this.fend = null;     // (p, y): keeps you out of other people
     this.still = false;   // feet are held
     this.slow = 0;        // 0..1 taken off the walking speed
     this.inside = false;  // sitting in a car: drive.js moves the body and the view
@@ -83,7 +84,7 @@ export class Player {
     this.vx += ((r * c - f * s) * v - this.vx) * a; this.vz += ((-r * s - f * c) * v - this.vz) * a;
     const p = this.p; p.x = this.x + this.vx * dt; p.z = this.z + this.vz * dt;
     for (const q of people) { if (q.x === undefined) continue; const dx = p.x - q.x, dz = p.z - q.z, d = dx * dx + dz * dz; if (d < .36 && d > 1e-6 && this.y < 1) { const g = Math.sqrt(d); p.x += dx / g * (.6 - g) * .5; p.z += dz / g * (.6 - g) * .5; } }
-    for (const m of this.movers) m(t, p, R);
+    for (const m of this.movers) m(t, p, R); if (this.fend) this.fend(p, this.y);
     this.col.resolve(p, R);
     p.x = Math.max(BOUNDS.xMin, Math.min(BOUNDS.xMax, p.x)); p.z = Math.max(BOUNDS.zMin, Math.min(BOUNDS.zMax, p.z));
     // Kerbs and the red steps can be climbed; anything taller stops you, sliding along it.

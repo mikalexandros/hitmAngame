@@ -5,6 +5,7 @@
 import { PAL } from '../style.js';
 import { BUILDINGS } from '../layout.js';
 import { Builder, rng, mix, signSkip, ring } from '../kit.js';
+import { bunkerBay } from './hideout.js';
 
 const PI = Math.PI;
 
@@ -101,9 +102,9 @@ function marquee(b, xm, rx, z0, d, y, h, hex, trimHex) {
 
 /**
  * Street level of a building, y 0 to h. Piers with plinths, recessed bays, blank fascia boards, a cornice.
- * kinds, one letter per bay, repeating: w window, d splayed doorway, s roller shutter.
+ * kinds, one letter per bay, repeating: w window, d splayed doorway, s roller shutter. cell: the number of the bay that is the bunker's (hideout.js).
  */
-function shop(b, len, { h = 6, bay = 5, pier = .8, stone, plinth = PAL.granite, frame = PAL.soot, board, kinds = 'wdw', awn = null, stripe = null, awnOn = 'w', lit = .8, seed = 1, el = .12, er = .12 }) {
+function shop(b, len, { h = 6, bay = 5, pier = .8, stone, plinth = PAL.granite, frame = PAL.soot, board, kinds = 'wdw', awn = null, stripe = null, awnOn = 'w', lit = .8, seed = 1, el = .12, er = .12, cell = -1 }) {
   const n = Math.max(1, Math.round(len / bay)), bw = len / n, gh = h - 1.75, bar = gh - 1.05, back = -1.35, rnd = rng(seed);
   for (let i = 0; i <= n; i++) {
     const x0 = i === 0 ? -el : i * bw - pier / 2, x1 = i === n ? len + er : i * bw + pier / 2, g = .08;
@@ -119,7 +120,8 @@ function shop(b, len, { h = 6, bay = 5, pier = .8, stone, plinth = PAL.granite, 
       b.paint(frame, { gloss: .2 }); trim(b, a, c, bar, bar + .12, -.52, -.36);
       const k = Math.round((c - a) / 1.55); for (let j = 1; j < k; j++) { const x = a + (c - a) * j / k; post(b, x - .035, x + .035, .6, gh, -.5, -.39); }
     };
-    if (kind === 'w') pane(l, r);
+    if (i === cell) bunkerBay(b, l, r, gh);
+    else if (kind === 'w') pane(l, r);
     else if (kind === 's') {
       b.paint(PAL.steel, { k: .85 }); b.rect(l, .1, r, gh, -.55);
       b.paint(PAL.steel, { k: .7 }); for (let j = 0; j < 9; j++) { const y = .15 + (gh - .3) * j / 9; trim(b, l, r, y, y + .09, -.56, -.49); }
@@ -138,7 +140,7 @@ function shop(b, len, { h = 6, bay = 5, pier = .8, stone, plinth = PAL.granite, 
   b.paint(stone); trim(b, -el, len + er, gh, h - .4, back, .22, .05);
   for (let i = 0; i < n; i++) { b.paint(board); trim(b, i * bw + pier / 2 - .1, (i + 1) * bw - pier / 2 + .1, gh + .2, h - .6, .1, .32, .04); }
   b.paint(stone, { k: 1.06 }); trim(b, el ? -.45 : 0, er ? len + .45 : len, h - .4, h, -.1, .45, .1);
-  if (awn != null) for (let i = 0; i < n; i++) if (awnOn.includes(kinds[i % kinds.length])) awning(b, i * bw + pier / 2 - .15, (i + 1) * bw - pier / 2 + .15, gh + .15, 3.36, .22, 1.5, awn, stripe);
+  if (awn != null) for (let i = 0; i < n; i++) if (i !== cell && awnOn.includes(kinds[i % kinds.length])) awning(b, i * bw + pier / 2 - .15, (i + 1) * bw - pier / 2 + .15, gh + .15, 3.36, .22, 1.5, awn, stripe);
 }
 
 /** Heavy lintels on the same grid facade() uses (not on the top floor, the cornice sits there). */
@@ -257,7 +259,7 @@ function ts3(ctx) {
 
   seg(b, P, 0, 0, 47 - R, (l) => { shop(b, l, { ...street, kinds: 'wdww', seed: 11, el: 0, er: 0 }); b.facade(l, { ...body, seed: 12 }); cap(l, { ol: 0, or: 0 }); });
   seg(b, P, 1, R, 56, (l) => { shop(b, l, { ...street, kinds: 'wwdww', seed: 13, el: 0 }); b.facade(l, { ...body, seed: 14, skip: signSkip(B, 1, R) }); cap(l, { ol: 0 }); canopy(b, l * .5 - 3.2, l * .5 + 3.2, 5.45, .2, 2.7, PAL.steel, { rod: 0 }); });
-  W(b, P, 2, (l) => { shop(b, l, { ...street, kinds: 'wdwws', seed: 15, er: 0 }); b.facade(l, { ...body, seed: 16 }); cap(l, { or: 0 }); });
+  W(b, P, 2, (l) => { shop(b, l, { ...street, kinds: 'wdwws', seed: 15, er: 0, cell: 1 }); b.facade(l, { ...body, seed: 16 }); cap(l, { or: 0 }); });
   W(b, P, 3, (l) => blind(b, l, 18, top + 1.8, deep, 17));
   // Rounded corner on 42nd Street
   along(b, corner, (l) => {
@@ -404,7 +406,7 @@ function astor(ctx) {
     shop(b, l, { ...street, kinds: 'wdwwdwwdww', seed: 203 }); b.facade(l, { ...body, seed: 204, skip: signSkip(B, 1) }); cap(l);
     canopy(b, l * .45 - 4.5, l * .45 + 4.5, 5.5, .2, 2.8, PAL.umber, { h: .7, rod: 1.6 });
   });
-  W(b, P, 2, (l) => { shop(b, l, { ...street, kinds: 'wwdws', seed: 205, er: 0 }); b.facade(l, { ...body, seed: 206 }); cap(l); });
+  W(b, P, 2, (l) => { shop(b, l, { ...street, kinds: 'wwdws', seed: 205, er: 0, cell: 1 }); b.facade(l, { ...body, seed: 206 }); cap(l); });
   W(b, P, 3, (l) => blind(b, l, 18, pt + 2, dark, 207));
   roof(b, P, pt + .6);
 
@@ -528,7 +530,7 @@ function w46(ctx) {
     const street = { h: y0, bay: 5.2, pier: .8, stone: PAL.umber, plinth: PAL.granite, frame: PAL.ochre, board: PAL.oxblood, awn: PAL.oxblood };
     W(b, P, 1, (l) => { shop(b, l, { ...street, kinds: 'wwdw', seed: 421, el: 0 }); b.facade(l, { ...f, seed: 422, skip: signSkip(B, 1) }); quoins(b, l, -1, 8.7, y1, tr); cornice(b, l, y1, { h: 2.3, d: 1.3, hex: PAL.oxblood, or: 1, step: 2.6 }); });
     W(b, P, 2, (l) => {
-      shop(b, l, { ...street, kinds: 'wdwsw', seed: 423, er: 0 }); b.facade(l, { ...f, seed: 424 }); hoods(b, l, f, tr); quoins(b, 0, 1, 8.7, y1, tr, 1); cornice(b, l, y1, { h: 2.3, d: 1.3, hex: PAL.oxblood, ol: 1, step: 2.6 });
+      shop(b, l, { ...street, kinds: 'wdwsw', seed: 423, er: 0, cell: 2 }); b.facade(l, { ...f, seed: 424 }); hoods(b, l, f, tr); quoins(b, 0, 1, 8.7, y1, tr, 1); cornice(b, l, y1, { h: 2.3, d: 1.3, hex: PAL.oxblood, ol: 1, step: 2.6 });
       escape(b, 10.6, 5.1, [1, 2].map((i) => y0 + i * 5.83 + 1.9), 9, PAL.bottle);
     });
     quadWall(b, P, 3, 0, 25, wall, .9);

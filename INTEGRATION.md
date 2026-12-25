@@ -63,7 +63,7 @@ Ways out. Coffin: shoot() works only here; two adjacent broken lid pieces (or 3 
 Van monitors: call feeds() once per frame BEFORE the main render. For people and cars on them, first run city ticks, crowd.draw(..., c.feedCam) and sun.follow(vanSpot). feedCam is null outside a held van.
 reveal(on) shows/hides the city for that picture. Without it, every top-level scene object is shown for it except userData.off===true or y<-100.
 The picture is black when state changes. The place hides on dispose(), or about 400 ms after update() stops. The camera near plane must stay about .17 or less.
-Origins: cell [60,-400,0], coffin [120,-400,0], van [180,-400,0].
+Origins: cell behind its door in the city (HIDEOUTS in city/hideout.js; [60,-400,0] only when no door is given), coffin [120,-400,0], van [180,-400,0].
 Triangles, estimated and not measured: coffin 45-50k (grass ~15k, clods ~20k, never all visible at once), cell ~25k plus a mirror pass, van interior ~20k, street van 6-7k.
 Weak points: a held van renders the whole city one extra time per frame (every other frame on low); interior lamps cast no shadows through walls or soil; the street van's hold is flat black behind its open doors.
 Check first in play: coffin balance (tuned on paper for 5 rounds plus pounding, ~95 s of air), hand and pistol framing, and the pacing of the way-out shots.

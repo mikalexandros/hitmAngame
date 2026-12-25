@@ -4,6 +4,7 @@
 import { PAL } from '../style.js';
 import { BUILDINGS, DRUM, CURB } from '../layout.js';
 import { Builder, rng, mix, signSkip } from '../kit.js';
+import { bunkerBay } from './hideout.js';
 
 // ---------------------------------------------------------------- outline helpers
 
@@ -195,8 +196,9 @@ function bigArch(b, cx, r, sill, spring, depth, { glass, iron, trim, tw = .6, td
 /**
  * A run of shopfronts. pat: | main pier, v lit display window, V wide one, g plain glazing, d recessed shop door,
  * l lobby doors, s roller shutter, w wall panel. Neighbours without | between them share a slim post.
+ * cell: the number of the group between two piers that is the bunker's (hideout.js) and none of the letters say.
  */
-function shop(b, len, { h = 5.6, y0 = CURB, pat, wall, base, trim, fascia, pw = 1, head = 1.3, seed = 1, glass = PAL.glassDark }) {
+function shop(b, len, { h = 5.6, y0 = CURB, pat, wall, base, trim, fascia, pw = 1, head = 1.3, seed = 1, glass = PAL.glassDark, cell = -1 }) {
   const r = rng(seed), FIX = { d: 2.5, l: 4.8, s: 3.2 }, FLEX = { v: 1, V: 1.6, g: 1, w: .7 }, it = [];
   let fix = 0, flex = 0, prev = '|';
   for (const k of pat) {
@@ -218,11 +220,11 @@ function shop(b, len, { h = 5.6, y0 = CURB, pat, wall, base, trim, fascia, pw = 
   for (const [k, w0] of it) {
     const w = w0 < 0 ? -w0 * unit : w0, X = x + w;
     if (k === '|') {
-      if (spanA != null) spans.push([spanA, x]); spanA = X;
+      if (spanA != null) { if (spans.length === cell) bunkerBay(b, spanA, x, yT); spans.push([spanA, x]); } spanA = X;
       b.paint(wall); slab(b, x, y0, X, h, -.35, .14, .05);
       b.paint(base); slab(b, Math.max(0, x - .05), y0, Math.min(len, X + .05), y0 + .82, 0, .25, .06);
       b.paint(wall, { k: 1.1 }); slab(b, Math.max(0, x - .05), yT - .3, Math.min(len, X + .05), yT - .02, 0, .23, .05);
-    } else if (k === '.') { metal(); slab(b, x, y0, X, yT, -.35, .02, .04); }
+    } else if (spanA != null && spans.length === cell) { /* the bunker's */ } else if (k === '.') { metal(); slab(b, x, y0, X, yT, -.35, .02, .04); }
     else {
       out.push({ k, x0: x, x1: X });
       if (k === 'v' || k === 'V' || k === 'g') {
@@ -441,7 +443,7 @@ function b1500(ctx) {
   const B = BUILDINGS.b1500, P = B.poly, b = new Builder(), white = PAL.white, bone = mix(PAL.bone, PAL.concrete, .25), red = mix(PAL.rust, PAL.oxblood, .3);
   const glass = [PAL.glassDark, PAL.ink, PAL.navy], st = { h: 6.4, head: 1.5, wall: bone, base: PAL.soot, trim: PAL.soot, fascia: PAL.slate, pw: 1.3 };
   onWalls(b, P, [3], (len) => { const s = shop(b, len, { ...st, pat: '|vvd|vgv|l|gvg|dVv|', seed: 501 }); for (const q of s.bays) if (q.k === 'l') canopy(b, q.x0 - 1.2, q.x1 + 1.2, 3.7, white, { out: 2.7, h: .5 }); });
-  onWalls(b, P, [2], (len) => { const s = shop(b, len, { ...st, pat: '|s|vv|dvv|vgd|Vv|', seed: 502 }); for (const q of s.bays) if (q.k === 'V') awning(b, q.x0 + .3, q.x1 - .3, s.yT + .1, PAL.bottle, PAL.bottle); }); // the luggage shop's fascia ends 9 cm past the post
+  onWalls(b, P, [2], (len) => { const s = shop(b, len, { ...st, pat: '|s|vv|dvv|vgd|Vv|', seed: 502, cell: 3 }); for (const q of s.bays) if (q.k === 'V') awning(b, q.x0 + .3, q.x1 - .3, s.yT + .1, PAL.bottle, PAL.bottle); }); // the luggage shop's fascia ends 9 cm past the post
   onWalls(b, P, [0], (len) => shop(b, len, { ...st, pat: '|vvd|gvg|dv|s|', seed: 503 }));
   beltAt(b, P, 6.4, .7, .2, white, [0, 2, 3]);
 
@@ -513,7 +515,7 @@ function b1540(ctx) {
   const st = { h: 6.6, head: 1.5, wall: granite, base: PAL.soot, trim: mix(PAL.bottle, PAL.soot, .5), fascia: PAL.bottle, pw: 1.4, glass: PAL.glassTeal };
   onWalls(b, P, [3], (len) => { const s = shop(b, len, { ...st, pat: '|dvv|vgv|l|vVv|gd|', seed: 701 }); for (const q of s.bays) if (q.k === 'l') canopy(b, q.x0 - 1, q.x1 + 1, 3.8, pale, { out: 2.7, h: .45 }); });
   onWalls(b, P, [0], (len) => { const s = shop(b, len, { ...st, pat: '|vvv|dgv|l|vv|s|', seed: 702 }); for (const q of s.bays) if (q.k === 'l') canopy(b, q.x0 - .8, q.x1 + .8, 3.8, pale, { out: 2.4 }); });
-  onWalls(b, P, [2], (len) => shop(b, len, { ...st, pat: '|s|vgv|dv|vvv|', seed: 703 }));
+  onWalls(b, P, [2], (len) => shop(b, len, { ...st, pat: '|s|vgv|dv|vvv|', seed: 703, cell: 2 }));
   beltAt(b, P, 6.6, .7, .2, pale, [0, 2, 3]);
 
   const pod = 61, top = 150, wTop = 163, mid = 106; // podium clears the 58 m poster
@@ -679,7 +681,7 @@ function e47(ctx) {
   const st = { h: 6.2, head: 1.35, wall: lime, base: PAL.granite, trim: PAL.bottle, fascia: PAL.bottle, pw: 1.25 };
   onWalls(b, P, [3], (len) => { const s = shop(b, len, { ...st, pat: '|vdv|vvv|l|vv|gdv|', seed: 1001 }); for (const q of s.bays) { if (q.k === 'l') canopy(b, q.x0 - .8, q.x1 + .8, 3.7, PAL.bottle, { out: 2.6 }); else if (q.k === 'v') slung(b, q, s.yT - .2, PAL.bottle, PAL.bone, { out: 1.3 }, Math.abs(q.x0 - 15) < 1 ? 15.6 : q.x0 + .08); } }); // fascia boxes start at 4.75, the cobbler's shoe hangs at u 15.2
   onWalls(b, P, [0], (len) => { const s = shop(b, len, { ...st, pat: '|vvv|dv|vgv|s|', seed: 1002 }); for (const q of s.bays) if (q.k === 'v' && !(q.x0 < 11.6 && q.x1 > 11.6)) slung(b, q, s.yT - .2, PAL.rust, PAL.rust, { out: 1.2 }, q.x0 + .08, Math.min(q.x1 - .08, 48.7)); }); // barber's pole at u 11.6; the sidewalk shed ends at u 49.2
-  onWalls(b, P, [2], (len) => shop(b, len, { ...st, pat: '|s|gg|dg|gg|', seed: 1003 }));
+  onWalls(b, P, [2], (len) => shop(b, len, { ...st, pat: '|s|gg|dg|gg|', seed: 1003, cell: 2 }));
   beltAt(b, P, 6.2, .8, .3, lime, [0, 2, 3]);
   const tier = (poly, y0, y1, seed, sign, ex) => {
     onWalls(b, poly, [0, 2, 3], (len, i) => {
