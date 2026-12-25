@@ -81,7 +81,7 @@ export const LAXI_HABITS = [
     const q = me(S); if (q.own || q.lane === 2) return false; atTheLight(S, .9); let u = 0, t = 0; const gap = -2.62, sides = [];
     event(S, (s, c) => {
       if (u === 0) {
-        if (c > 14) return true; if (c < 5 || q.lat || q.own || q.v < 2 || s.front(q) < s.L - 8) return false; for (const k of s.q) if (k !== q && k.lane < 2 && k.z > q.z - 5 && k.z < q.z + 25) { if (k.lat || k.own || k.c.key === 'bus' || k.v < 1.5) return false; sides.push(k); } if (!sides.length) return true;
+        if (c > 14) return true; if (c < 5 || q.lat || q.own || q.v < 2 || s.front(q) < s.L - 8) return false; sides.length = 0; for (const k of s.q) if (k !== q && k.lane < 2 && k.z > q.z - 5 && k.z < q.z + 25) { if (k.lat || k.own || k.c.key === 'bus' || k.v < 1.5) return false; sides.push(k); } if (!sides.length) return true;
         q.own = { squeeze: true }; for (const k of sides) { k.keep = true; s.shift(k, k.lane === 0 ? -5.06 : -.18, 8); if (s.r() < .6) s.say(k, s.r() < .5 ? 'seatPalm' : 'seatFist', c + s.r()); if (s.r() < .5) s.flash(k, c + .4 + s.r(), 2); } u = 1; t = c; return false;
       }
       if (u === 1) { q.fold = c + 1; q.cap = 3; if (sides.every((k) => !k.lat)) { s.shift(q, gap, 10); q.cap = 99; q.push = 1.45; for (const k of sides) k.cap = 4.4; u = 2; } else if (c > t + 6) { for (const k of sides) k.keep = false; q.cap = 99; q.own = null; return true; } return false; }

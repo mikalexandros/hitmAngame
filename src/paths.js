@@ -636,7 +636,7 @@ function wardrobe(seed) {
 /** One, two or three people who walk a loop together. k = how many light cycles they are ahead of the plan. */
 function party(S, plan, rel, k, n, deal, moodFor, id, rnd) {
   const P = plan.m * CYCLE, laps = DAY / plan.m, from = plan.start - k * CYCLE, used = {}, seed = id * 8 + 11, hop = chance(seed, 3) < .5 ? 1 : 2, sway = { o1: rnd() * TAU, o2: rnd() * TAU, w1: TAU / (11 + rnd() * 6), w2: TAU / (5.5 + rnd() * 2), p1: rnd() * TAU, p2: rnd() * TAU };
-  const who = Array.from({ length: n }, () => deal(rnd() < .5 ? 'man' : 'woman')), Cs = who.map((p) => PEOPLE[p].clips), moods = who.map((p) => moodFor(p, plan.V)), sizes = who.map(() => .965 + rnd() * .07), tired = who.map(() => n === 1 && plan.V < 1.32 && rnd() < .1);
+  const who = Array.from({ length: n }, () => deal(rnd() < .5 ? 'man' : 'woman')), Cs = who.map((p) => PEOPLE[p].clips), moods = who.map((p) => moodFor(p, plan.V)), sizes = who.map((p) => (PEOPLE[p].size || 1) + (rnd() - .5) * .024), tired = who.map(() => n === 1 && plan.V < 1.32 && rnd() < .1);
   const seats = n === 1 ? [{ side: 0, deep: 0, mate: null, seed, first: true }] : [{ side: 0, deep: 0, mate: { side: .68, deep: 0 }, seed, first: true }, { side: .68, deep: 0, mate: { side: 0, deep: 0 }, seed, first: false }, { side: .34, deep: -.86, mate: { side: 0, deep: 0 }, seed: seed + 3, first: false }].slice(0, n);
   const hails = [], own = who.map(() => []);
   for (let d = 0; d < 3; d++) {
@@ -701,7 +701,7 @@ export function buildWalkers({ low = false } = {}) {
     return { x: cx, z: cz, R, face, spots, see: Array.isArray(face) ? { x: face[0], y: 24, z: face[1] } : null };
   });
   const still = sets.map((g, gi) => {
-    const n = g.spots.length, who = g.spots.map(() => deal(rnd() < .5 ? 'man' : 'woman')), Cs = who.map((p) => PEOPLE[p].clips), sizes = who.map(() => .965 + rnd() * .07), moods = who.map((p) => moodFor(p, 1.2)), trips = who.map(() => []), away = []; let last = -1;
+    const n = g.spots.length, who = g.spots.map(() => deal(rnd() < .5 ? 'man' : 'woman')), Cs = who.map((p) => PEOPLE[p].clips), sizes = who.map((p) => (PEOPLE[p].size || 1) + (rnd() - .5) * .024), moods = who.map((p) => moodFor(p, 1.2)), trips = who.map(() => []), away = []; let last = -1;
     for (const [a, b] of HOURS) {
       if (rnd() > .78) continue; let t = a + rnd() * 30;
       for (let go = 0; go < 3 && b - t > 42; go++) { const can = g.spots.map((_, m) => m).filter((m) => !g.spots[m].lean && (n === 1 || m !== last)); if (!can.length) break; const m = can[Math.floor(rnd() * can.length)], to = errand(g.spots[m], g, sets, rnd), q = to && trip(Cs[m], moods[m], sizes[m], g.spots[m], to, t, b - t, rnd); if (!q) { t += 6; continue; } trips[m].push(q); away.push({ m, t0: q.t0, t1: q.t1 }); last = m; t = q.t1 + 14 + rnd() * 30; }

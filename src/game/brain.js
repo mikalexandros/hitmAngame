@@ -854,7 +854,7 @@ export class Brain {
 
   // ---- violence ----------------------------------------------------------------------------------------
   mayStrike(t) { for (const T of this.threats) if (T.own && T.hold && T.phase === STRIKE) return false; return this.hp > 0 && (this.lastStrike === null || since(t, this.lastStrike) > TUNE.fair.strikeGap); }
-  fire(T, a, P, t, o) { this.fireFrom(T, a.px + Math.sin(a.ya) * .6, a.py + 1.42, a.pz + Math.cos(a.ya) * .6, P, t, o, a.role); }
+  fire(T, a, P, t, o) { this.fireFrom(T, a.px + Math.sin(a.ya) * .6, a.py + 1.36, a.pz + Math.cos(a.ya) * .6, P, t, o, a.role); }
   fireFrom(T, x, y, z, P, t, o, by, skip) {
     const F = TUNE.fair; let hit = false;
     if (T.own && P === this.me && P.state === 'hunt' && clear(x, z, P.x, P.z, skip)) {
@@ -866,7 +866,7 @@ export class Brain {
   stray(T, m, o, P, t) {
     const dx = o.px - m.px, dz = o.pz - m.pz, l = Math.hypot(dx, dz) || 1, ax = P.x - m.px, az = P.z - m.pz, along = (ax * dx + az * dz) / l, off = Math.abs(ax * -dz + az * dx) / l; let hit = false;
     if (T.own && P.state === 'hunt' && along > .5 && along < l && off < 1.1 && this.rnd() < .5) hit = this.harm(.4, m.px, m.pz, 'stray', t, dx / l * .3, dz / l * .3);
-    this.say({ type: 'shot', x: m.px + dx / l * .6, y: m.py + 1.42, z: m.pz + dz / l * .6, tx: hit ? P.x : o.px, ty: CURB + 1.3, tz: hit ? P.z : o.pz, at: null, mine: false, hit, by: m.role }); this.startle(t, m.px, m.pz, 20);
+    this.say({ type: 'shot', x: m.px + dx / l * .6, y: m.py + 1.36, z: m.pz + dz / l * .6, tx: hit ? P.x : o.px, ty: CURB + 1.3, tz: hit ? P.z : o.pz, at: null, mine: false, hit, by: m.role }); this.startle(t, m.px, m.pz, 20);
   }
   harm(amount, x, z, by, t, px = 0, pz = 0) {
     const F = TUNE.fair; if (this.hp <= 0 || !this.me || this.me.state !== 'hunt' || (this.lastHurt !== null && since(t, this.lastHurt) < F.mercy)) return false;
@@ -980,7 +980,7 @@ export class Brain {
     if (this.suspicion >= 1) this.scareTarget(t, me);
     if (s && s.from === this.id && s.mode === 'shoot') { const u = since(t, s.t0); for (let i = s.fired || 0; i < F.shots; i++) if (u >= F.first + i * F.gap) { s.fired = i + 1; this.targetFires(s, me, t); break; } } else if (s && s.mode === 'shoot') { const u = since(t, s.t0); for (let i = s.fired || 0; i < F.shots; i++) if (u >= F.first + i * F.gap) { s.fired = i + 1; const P = this.find(s.from); if (P && u < F.first + i * F.gap + 1) this.targetFires(s, P, t); break; } }
   }
-  targetFires(s, P, t) { const Q = this.target, F = TUNE.target; if (Q.dead) return; Q.holds = 'pistol'; const T = this.fakeT || (this.fakeT = { own: false, who: null }); T.own = s.from === this.id; T.who = s.from; this.fireFrom(T, Q.px + Math.sin(Q.pyaw) * .6, CURB + 1.42, Q.pz + Math.cos(Q.pyaw) * .6, P, t, { dmg: F.dmg, aim: F.aim }, 'target'); }
+  targetFires(s, P, t) { const Q = this.target, F = TUNE.target; if (Q.dead) return; Q.holds = 'pistol'; const T = this.fakeT || (this.fakeT = { own: false, who: null }); T.own = s.from === this.id; T.who = s.from; this.fireFrom(T, Q.px + Math.sin(Q.pyaw) * .6, CURB + 1.36, Q.pz + Math.cos(Q.pyaw) * .6, P, t, { dmg: F.dmg, aim: F.aim }, 'target'); }
   scareTarget(t, me, shot = false) {
     const Q = this.target; if (Q.dead) return; const s = Q.active(t); if (s && since(t, s.t0) < s.settled + 1.5) return; this.suspicion = 0; const [dir, gain] = Q.escape(t, me.x, me.z); let mode = gain < 6 ? 'freeze' : 'run'; if (Q.armed && this.toTarget > 4 && this.toTarget < 22 && (me.drawn || shot) && since(t, this.begun) > TUNE.mood.grace && this.mayStrike(t)) mode = 'shoot';
     const t0 = r2(clockAt(t + (shot ? .45 : .2))); if (Q.scare(t0, mode, dir, r2(me.x), r2(me.z), this.id, t)) { this.share('tgt', t0, mode, dir, r2(me.x), r2(me.z)); this.say({ type: 'target', what: 'fled', by: this.id, x: Q.px, z: Q.pz }); if (mode === 'shoot') { this.lastStrike = clockAt(t0 + 1.5); this.say({ type: 'warn', kind: 'aim', level: .9, x: Q.px, y: CURB + 1.5, z: Q.pz, key: 'target' }); } }

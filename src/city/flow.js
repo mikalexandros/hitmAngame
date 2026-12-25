@@ -40,7 +40,7 @@ export function touch(ax, az, aw, al, ah, bx, bz, bw, bl, bh) {
 }
 
 // ───────────────────────── who is in it ─────────────────────────
-const FOLK = ['man', 'man#1', 'man#2', 'man#3', 'man#4', 'man#7', 'man#9', 'man#10', 'woman', 'woman#1', 'woman#2', 'woman#3', 'woman#4', 'woman#5', 'woman#6', 'woman#7'];
+const FOLK = ['man', 'man#1', 'man#2', 'man#3', 'man#4', 'man#7', 'man#9', 'man#10', 'man#12', 'man#13', 'man#14', 'man#15', 'woman', 'woman#1', 'woman#2', 'woman#3', 'woman#4', 'woman#5', 'woman#6', 'woman#7', 'woman#10', 'woman#11', 'woman#12', 'woman#13'];
 export const someone = (h) => FOLK[Math.min(FOLK.length - 1, Math.floor(h * FOLK.length))];
 const platoons = new Map();
 /** Platoon p: its cars in the order lane by lane, front to back, and the characters at the wheel. It never changes. */
@@ -262,6 +262,7 @@ export function fare(S, how) {
       if (c > 28 || left < -3) { E.quit(); return; }
       if (q.lane !== lane && !q.lat) { if (f > S.L + over(S.b) - 6 && left < 46) S.change(q, rude > .6 && S.room(q, laneX(lane), 1.5, 4) ? lane : q.lane + (lane > q.lane ? 1 : -1), c, .4 + rude * .6, rude > .6 ? clamp(left - 9, 11, 20) : 0); if (left < 6 && q.lane !== lane) { E.quit(); return; } }
       else if (!q.lat && !E.in && left < 13 && left > 3.5) { E.in = true; S.shift(q, x, how.askew ? left / .70 : Math.max(6, left - .7)); }
+      else if (!q.lat && !E.in && left <= 3.5) { E.quit(); return; } // still changing lanes when it should have pulled over: too late, drive on
       if (how.early && E.in && left < 3.2 && E.k < 0 && !past) meet(c, .5 + left * .45); // the door swings before the wheels are still
       if (q.v < .05 && E.in && Math.abs(left) < 2.2 && (how.askew || !q.lat)) { E.phase = past ? .5 : 1; E.t = c; q.special = true; if (!past && E.k < 0) meet(c, .1); }
       else if (q.v < .05 && E.in && c > 12) { E.stale += DT; if (E.stale > 4) E.quit(); }

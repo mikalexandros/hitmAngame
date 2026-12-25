@@ -422,7 +422,7 @@ function armAt(J, t) {
 const sleeve = (b, J, rows, n, opts) => b.loft(rows.map(([t, rx, rz]) => { const { p, d } = armAt(J, t), l = Math.hypot(1 - d[0] * d[0], d[0] * d[1], d[0] * d[2]), u = [(1 - d[0] * d[0]) / l, -d[0] * d[1] / l, -d[0] * d[2] / l], v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]]; return Array.from({ length: n }, (_, j) => { const a = j / n * TAU, c = Math.cos(a) * rx, s = Math.sin(a) * rz; return [p[0] + u[0] * c + v[0] * s, p[1] + u[1] * c + v[1] * s, p[2] + u[2] * c + v[2] * s]; }); }), opts);
 
 function buildCourier(L, lo, A) {
-  const b = new Builder(), art = new Builder(), J = joints(L.who), I = Object.fromEntries(PEOPLE[L.who].bones.map((k, i) => [k.name, i])), pair = (a, c, t) => [I[a], 1 - t, I[c], t], man = L.who === 'man', manu = L.brand === 'manu', headS = man ? 1.03 : .95;
+  const b = new Builder(), art = new Builder(), J = joints(L.who), I = Object.fromEntries(PEOPLE[L.who].bones.map((k, i) => [k.name, i])), pair = (a, c, t) => [I[a], 1 - t, I[c], t], man = L.who === 'man', manu = L.brand === 'manu', headS = man ? 1.06 : .99;
   const Yh = J.lThigh[1], Yk = J.lShin[1], Ya = J.lFoot[1], Ys = J.lUpperArm[1], Yc = J.chest[1], Yp = J.spine[1], hx = J.lThigh[0], B = Ys - Yh, k = man ? 1 : .90;
   const coat = manu ? PAL.red : PAL.bottle, second = manu ? PAL.soot : PAL.cream, pants = manu ? PAL.soot : mix(PAL.slate, PAL.navy, .55), glove = manu ? PAL.ink : mix(PAL.umber, PAL.ink, .45), shine = mix(PAL.steel, PAL.white, .5), n = lo ? 12 : 30;
 

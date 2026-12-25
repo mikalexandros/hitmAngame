@@ -415,7 +415,7 @@ export class Play {
     if (!this.R) return; for (const f of this.friends.values()) {
       if (!f.g || !this.same(f)) continue; for (const e of f.g.e) {
         if (e[0] <= f.heard) continue; f.heard = e[0]; if (this.brain) try { this.brain.hear(e, f.id); } catch (x) { this.fail('brain', x); }
-        if (e[1] === 'bang' && Number.isFinite(e[2] + e[3] + e[4]) && Math.abs(e[2] - t) < 5) { f.shotAt = clock(); { const s = -Math.sin(f.yaw), k = -Math.cos(f.yaw); if (this.mode !== 'brief') this.street?.shot(f.px + s * .7, f.py + 1.42, f.pz + k * .7, f.px + s * 26, f.py + 1.4, f.pz + k * 26); } if (this.strays) try { this.strays.onShot(e[3], e[4], e[2]); } catch (x) { this.fail('strays', x); } if (this.visitors) try { this.visitors.onShot(e[3], e[4], e[2]); } catch (x) { this.fail('visitors', x); } }
+        if (e[1] === 'bang' && Number.isFinite(e[2] + e[3] + e[4]) && Math.abs(e[2] - t) < 5) { f.shotAt = clock(); { const s = -Math.sin(f.yaw), k = -Math.cos(f.yaw); if (this.mode !== 'brief') this.street?.shot(f.px + s * .7, f.py + 1.36, f.pz + k * .7, f.px + s * 26, f.py + 1.4, f.pz + k * 26); } if (this.strays) try { this.strays.onShot(e[3], e[4], e[2]); } catch (x) { this.fail('strays', x); } if (this.visitors) try { this.visitors.onShot(e[3], e[4], e[2]); } catch (x) { this.fail('visitors', x); } }
       }
       if (this.strays) try { this.strays.hear(f.id, f.g.w); } catch (x) { this.fail('strays', x); }
     }

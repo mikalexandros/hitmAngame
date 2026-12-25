@@ -244,7 +244,7 @@ const VIEW = {
 };
 // What people would call out about somebody (the tags in looks.js), and the picture that shows it best, strongest signs first.
 const CLUES = [
-  [/headscarf|beanie|beret|peaked|\bcap\b|\bhat\b/, 'nape'], [/backpack|\bhood|ponytail/, 'rear'], [/umbrella|\bbag\b|camera/, 'hip'], [/scarf|\btie\b|roll-neck/, 'torso'], [/headphones|\bbun\b|curly|shaved|\bbald\b/, 'nape'],
+  [/headscarf|beanie|beret|peaked|\bcap\b|\bhat\b/, 'nape'], [/backpack|\bhood|ponytail/, 'rear'], [/umbrella|\bbag\b|camera/, 'hip'], [/scarf|\btie\b|roll-neck/, 'torso'], [/headphones|\bbun\b|topknot|quiff|curly|shaved|\bbald\b/, 'nape'],
   [/trainers|boots/, 'feet'], [/glasses|beard|moustache/, 'temple'], [/\bbob\b|\bhair\b/, 'nape'], [/jeans/, 'feet'], [/belted|suit/, 'torso'],
 ];
 /** Three different pictures in which this person can be told from others, best first; filled up with what everybody has. */

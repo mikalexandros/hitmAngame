@@ -39,16 +39,17 @@ const path = (P) => {
   const o = []; for (const p of P) { const q = o[o.length - 1]; if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) > .10) o.push(p); else if (o.length > 1) o[o.length - 1] = p; }
   const C = new THREE.CatmullRomCurve3((o.length > 1 ? o : [P[0], [P[0][0], P[0][1] + .02]]).map((p) => new THREE.Vector3(p[0], 0, p[1])), false, 'centripetal'); C.arcLengthDivisions = 140; return C;
 };
+const FIDGETS = ['cuffs', 'checkWatch', 'rollNeck', 'scratch', 'cough', 'shrug', 'wipeBrow'], RESTING = /^(stand[23]?|standGuard2?|loiter|lineUp2?)$/;
 const _a = V(), _b = V(), _q = { x: 0, z: 0, yaw: 0, v: 0 };
 
 class Part {
-  constructor(who, client = false) { this.who = who; this.client = client; this.t = 0; this.x = DX; this.z = 6.6; this.yaw = PI; this.moves = []; this.clips = []; this.from = 1e9; this.gone = 1e9; this.slack = 0; this.saved = 0; this.actor = null; this.n = -1; this.p = { x: DX, z: 6.6, yaw: PI, v: 0 }; }
+  constructor(who, client = false) { this.who = who; this.client = client; this.size = client ? 1 : 1 + ((who.size || 1) - 1) * .6; /* the whole difference would lift their hands off doors and arms */ this.t = 0; this.x = DX; this.z = 6.6; this.yaw = PI; this.moves = []; this.clips = []; this.from = 1e9; this.gone = 1e9; this.slack = 0; this.saved = 0; this.actor = null; this.n = -1; this.p = { x: DX, z: 6.6, yaw: PI, v: 0 }; }
   clip(name) { const c = this.who.clips[name]; if (!c) throw new Error('no clip ' + name); return c; }
   has(name) { return !!this.who.clips[name]; }
-  stride(name) { return Math.abs(this.clip(name).stride || this.who.stride || 1.4); }
+  stride(name) { return Math.abs(this.clip(name).stride || this.who.stride || 1.4) * this.size; }
   pace(name) { return this.stride(name) / this.clip(name).dur; }
   set(t, x, z, yaw) { this.moves.push({ k: 'set', t0: t, t1: t, x, z, yaw }); this.x = x; this.z = z; this.yaw = yaw; }
-  cue(t, clip, o = {}) { this.clips.push({ t, clip, fade: .3, speed: 1, at: 0, gait: false, ...o }); }
+  cue(t, clip, o = {}) { const own = this.who.habit?.[clip]; if (own && this.has(own)) clip = own; this.clips.push({ t, clip, fade: .3, speed: 1, at: 0, gait: false, ...o }); }
   /** Enters the picture here, at time t. */
   start(x, z, yaw, t) { this.from = t; this.t = t; this.set(t, x, z, yaw); return this; }
   wait(t) { if (t > this.t) this.t = t; return this; }
@@ -74,11 +75,20 @@ class Part {
   /** Plays a clip once on the spot, all of it. Steps and turns that belong to the clip are kept. Returns { t0, t1, hit } in seconds of the film. */
   do(name, { fade = .3, speed = 1, slack = this.slack } = {}) {
     const c = this.clip(name), t0 = this.t - slack, d = c.dur / speed; this.cue(t0, name, { fade, speed }); this.saved += Math.max(0, (WAS[name] ?? c.dur * (LONGER[name] || 0)) - d); this.slack = 0; this.t = t0 + d;
-    if (c.travel && c.once) { const g = c.travel, to = g.to || [0, 0], s = Math.sin(this.yaw), k = Math.cos(this.yaw), y = g.yaw || 0; if (y || to[0] || to[1]) { this.set(this.t, this.x + to[0] * k + to[1] * s, this.z - to[0] * s + to[1] * k, this.yaw + y); this.cue(this.t, this.has(c.ends) ? c.ends : 'stand', { fade: .25 }); } }
+    if (c.travel && c.once) { const g = c.travel, to = g.to || [0, 0], s = Math.sin(this.yaw) * this.size, k = Math.cos(this.yaw) * this.size, y = g.yaw || 0; if (y || to[0] || to[1]) { this.set(this.t, this.x + to[0] * k + to[1] * s, this.z - to[0] * s + to[1] * k, this.yaw + y); this.cue(this.t, this.has(c.ends) ? c.ends : 'stand', { fade: .25 }); } }
     return { t0, t1: this.t, hit: t0 + (c.hit ?? .5) * d };
   }
   /** Stays in a loop for dur seconds; without dur, for as long as the film needs. */
-  hold(name, dur = 0, { fade = .4, speed = 1, at = 0 } = {}) { const t0 = this.t - this.slack; this.clip(name); this.cue(t0, name, { fade, speed, at }); this.slack = 0; this.t = t0 + dur; return { t0, t1: this.t }; }
+  hold(name, dur = 0, { fade = .4, speed = 1, at = 0 } = {}) { const t0 = this.t - this.slack; this.clip(name); this.cue(t0, name, { fade, speed, at, open: !dur }); this.slack = 0; this.t = t0 + dur; return { t0, t1: this.t }; }
+  /** Whoever has nothing to do for a while finds something: small things of their own, between the holds that stay open. end = how long the film may last. */
+  restless(r, end) {
+    if (this.fussed || this.client || this.who.kind === 'captive') return; this.fussed = true; const can = FIDGETS.filter((n) => this.who.clips[n]?.once); if (!can.length) return;
+    for (let i = 0; i < this.clips.length; i++) {
+      const e = this.clips[i]; if (!e.open || !RESTING.test(e.clip)) continue; const stop = Math.min(this.gone, i + 1 < this.clips.length ? this.clips[i + 1].t : end), add = []; let t = e.t + 1.4 + r() * 3.2;
+      for (;;) { const n = can[Math.floor(r() * can.length)], d = this.who.clips[n].dur; if (t + d + .7 > stop) break; add.push({ ...e, t, clip: n, fade: .35, speed: 1, at: 0, open: false }, { ...e, t: t + d - .1, fade: .4, at: r(), open: false }); t += d + 3.5 + r() * 6; }
+      this.clips.splice(i + 1, 0, ...add); i += add.length;
+    }
+  }
 
   pose(t, o = _q) {
     let m = null; for (const q of this.moves) if (q.t0 <= t + 1e-6 && (!m || q.t0 >= m.t0)) m = q; m = m || this.moves[0]; o.v = 0; if (!m) { o.x = this.x; o.z = this.z; o.yaw = this.yaw; return o; }
@@ -129,7 +139,7 @@ const MAKE = {
   loop: (b) => { b.paint(PAL.ink, { gloss: .35 }).tube([[-.42, .008, -.62], [-.32, .022, -.70], [-.22, .13, -.78], [-.15, .232, -.80], [-.07, .16, -.77], [.04, .030, -.68], [.16, .008, -.60]], .0065, 7); },
   slack: (b) => { b.paint(PAL.ink, { gloss: .35 }).tube([[-.42, .008, -.62], [-.30, .008, -.74], [-.14, .008, -.66], [0, .008, -.74], [.16, .008, -.60]], .0065, 7); },
 };
-const HEAD = ['head', 'neck'], WATCHING = /^(stand|standGuard|loiter|lineUp|supportStand|pleadStand)$/;
+const HEAD = ['head', 'neck'], WATCHING = /^(stand[23]?|standGuard2?|loiter|lineUp2?|supportStand|pleadStand|standFolder|standPhone)$/;
 const HELD = [['rHand', 'rightHand', 'handR'], ['lHand', 'leftHand', 'handL']], rooms = new WeakMap(); // room -> what has been built for it: { actors: Map, things: Map }
 const store = (B) => { let s = rooms.get(B); if (!s) rooms.set(B, s = { actors: new Map(), things: new Map(), geo: new Map() }); return s; };
 /** Built on first use, kept for the next round. n = the how-manieth of its kind. */
@@ -220,7 +230,7 @@ class Entrance {
     p.go([...P, [DX + .02, 4.85], [DX, 5.6], [DX, 8.1]], { clip, v, roll1: true }); p.gone = p.t;
   }
   /** With their back to the wall by the door, from a moment when nobody is looking. */
-  post(p, name) { this.aside_((t) => { if (p.gone < t) return; const [x, z] = POST[name]; p.moves = p.moves.filter((m) => m.t0 < t); p.clips = p.clips.filter((c) => c.t < t); p.set(t, x, z, PI); p.cue(t, p.who.kind === 'captive' ? 'stand' : p.any('standGuard', 'stand'), { fade: 0, at: this.r() }); p.t = t; }); }
+  post(p, name) { this.aside_((t) => { if (p.gone < t) return; const [x, z] = POST[name]; p.moves = p.moves.filter((m) => m.t0 < t); p.clips = p.clips.filter((c) => c.t < t); p.set(t, x, z, PI); p.cue(t, p.who.kind === 'captive' ? 'stand' : p.any('standGuard', 'stand'), { fade: 0, at: this.r(), open: true }); p.t = t; }); }
 
   /** On to the mark where the act begins. see = how much of that walk is worth showing, away = how long the rest of it takes, which nobody gets to see. */
   toAct({ clip = 'walk', v = 0, see = 1.0, away = this.v(1.9, 2.3), fade = .35, at = 0, jump = false } = {}) {
@@ -261,8 +271,8 @@ class Entrance {
 
   // ───── for the film ─────
   begin(actor) {
-    const B = this.B, S = store(B), figures = B.material.uniforms.figures.value; this.me.actor = actor; actor.show(false); const p = this.me.pose(this.me.from); actor.pos.set(p.x, 0, p.z); actor.yaw = p.yaw;
-    this.folk.forEach((f, i) => { let a = S.actors.get(f.key); if (!a) S.actors.set(f.key, a = new Actor(B.group, f.who, { like: B.material, lod: B.low ? 1 : 0 })); a.figure = figures[i + 1] || null; a.show(false); f.actor = a; f.pose(f.from, f.p); });
+    const B = this.B, S = store(B), figures = B.material.uniforms.figures.value; this.me.actor = actor; for (const f of this.folk) f.restless(this.r, this.was + 12); actor.show(false); const p = this.me.pose(this.me.from); actor.pos.set(p.x, 0, p.z); actor.yaw = p.yaw;
+    this.folk.forEach((f, i) => { let a = S.actors.get(f.key); if (!a) S.actors.set(f.key, a = new Actor(B.group, f.who, { like: B.material, lod: B.low ? 1 : 0, scale: f.size })); a.figure = figures[i + 1] || null; a.show(false); f.actor = a; f.pose(f.from, f.p); });
     for (const q of S.things.values()) q.visible = false; this.meAt = this.allAt = null; const solids = B.bodies ? B.bodies() : []; for (const f of this.folk) f.actor.solids = solids;
   }
   /** Both of these are called with seconds of the film. */
@@ -295,10 +305,10 @@ const STAGE = {
       me.start(DX, 7.1, PI, t0 + .15); me.go([[DX, 4.9], [-1.60, 3.7], [S.x, S.z]], { clip: 'stridePhone', to: S.yaw, roll0: true, turnOut: 1.0 });
       const local = (l, a) => [S.x + l * Math.cos(S.yaw) + a * Math.sin(S.yaw), S.z - l * Math.sin(S.yaw) + a * Math.cos(S.yaw)], face = (q) => Math.atan2(S.x - q[0], S.z - q[1]);
       const book = E.cast('aide'), hand = E.cast(E.chance(.5) ? 'aide' : 'driver'), b = local(-1.04, .10), v = me.pace('stridePhone'), end = me.t;
-      book.follow(me, (w, u) => { const k = ss(5.4, 4.0, w.z); return [lerp(-.25, -.62, k), lerp(-.80, -.42, k), .95 * ss(end - .9, end, u)]; }, { clip: book.any('showFolderWalk', 'walkFast'), t0: t0 + .15, t1: end }); book.act('showFolder', 2.2, { fade: .35 }); book.hold('stand'); // at his right shoulder all the way, the folder open
+      book.follow(me, (w, u) => { const k = ss(5.4, 4.0, w.z); return [lerp(-.25, -.62, k), lerp(-.80, -.42, k), .95 * ss(end - .9, end, u)]; }, { clip: book.any('showFolderWalk', 'walkFast'), t0: t0 + .15, t1: end }); book.act('showFolder', 2.2, { fade: .35 }); book.hold(book.any('standFolder', 'stand')); // at his right shoulder all the way, the folder open
       E.enter(hand, t0 + 1.10, [[-1.30, 3.8], [-.84, 3.40], b], { clip: 'walkFast', to: face(b), v: v * 1.02, lane: -.10 });
       const rest = []; for (const [i, q] of [[.62, -1.05], [-.10, -1.42], [-.92, -1.72]].slice(0, more).entries()) { const p = E.cast(i === 1 ? 'aide' : 'guard'), w = local(q[0], q[1]); E.enter(p, t0 + 1.62 + i * .56, [[-1.62, 3.75], w], { clip: 'walkFast', to: S.yaw + E.v(-.3, .3), v: v * .98, lane: i % 2 ? .12 : -.08 }); p.hold(i === 1 ? 'stand' : p.any('standGuard', 'stand'), 0, { at: E.r() }); rest.push(p); }
-      const c = me.clip('phoneAway'), give = me.do('phoneAway'), free = give.t0 + (c.free ?? .57) * c.dur, take = hand.clip('takePhone'); hand.hold('stand'); hand.wait(Math.max(hand.t, free - (take.hit ?? .5) * take.dur)); hand.slack = 0; hand.act('takePhone', 1.4); hand.hold('stand');
+      const c = me.clip('phoneAway'), give = me.do('phoneAway'), free = give.t0 + (c.free ?? .57) * c.dur, take = hand.clip('takePhone'); hand.hold('stand'); hand.wait(Math.max(hand.t, free - (take.hit ?? .5) * take.dur)); hand.slack = 0; hand.act('takePhone', 1.4); hand.hold(hand.any('standPhone', 'stand'));
       const go = me.do('dismiss'), out = [...rest].reverse().concat(hand, book); out.forEach((p, i) => E.leave(p, Math.max(p.t, go.hit + .25 + i * .62 + (p === book ? .9 : 0)), { clip: E.chance(.6) ? 'walk' : 'walkFast' })); E.shut(go.t1 + 1, 1.5);
       E.inHand('phone', [[0, me, 0], [free, hand, 0]]); E.inHand('folder', [[0, book, 1]]);
       const first = E.chance(.5); E.shot(0, first ? cam([2.55, 1.42, 3.45], [1.95, 1.38, 2.95], [-1.45, 1.22, 4.6], [-1.32, 1.22, 2.4], 40, 35) : cam([.55, .52, 1.10], [.95, 1.22, 1.30], [-1.50, 1.10, 4.9], [-1.35, 1.32, 2.3], 38, 36, ease), { from: t0 + .5, w: 1.1 });

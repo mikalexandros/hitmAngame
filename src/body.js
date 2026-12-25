@@ -200,8 +200,8 @@ export class Rig {
       for (let q = 0; q < 12; q++) T12[q] = P[h + q]; for (const [j, c] of angles) { const s = Math.sin(-c * A.s), C = Math.cos(c), o = this.bones[j].pos; for (let r = 0; r < 3; r++) { const a = T12[r * 4], b = T12[r * 4 + 1], t = T12[r * 4 + 3] + a * o[0] + b * o[1]; T12[r * 4] = a * C + b * s; T12[r * 4 + 1] = -a * s + b * C; T12[r * 4 + 3] = t - T12[r * 4] * o[0] - T12[r * 4 + 1] * o[1]; } }
       for (let q = 0; q < 12; q++) P[i * 12 + q] = lerp(P[i * 12 + q], T12[q], k);
     };
-    for (const i of A.index) lay(i, []);
-    for (const L of A.curl) { const an = []; L.forEach((i, q) => { an.push([i, q ? 1.45 : 1.25]); lay(i, an); }); }
+    const rest = (i) => this.bones[i].rest || 0, ia = []; for (const i of A.index) { if (rest(i)) ia.push([i, -rest(i)]); lay(i, ia); } // some hands are modelled half open
+    for (const L of A.curl) { const an = []; L.forEach((i, q) => { an.push([i, (q ? 1.45 : 1.25) - rest(i)]); lay(i, an); }); }
     if (A.thumb >= 0) lay(A.thumb, [[A.thumb, .35]]);
   }
   /** The palm on T. palm = where the palm should face (or null: the hand keeps its turn). */
