@@ -1,9 +1,11 @@
 // ABDUCTED. Three places to wake up in, each modelled, lit and animated in code:
-//   cell    smaller sister of the bunker: work the old lock loose, or somebody kicks the door in
+//   cell    smaller sister of the bunker: work the old lock loose, or somebody kicks the door in. It stands behind one of the six doors of
+//           city/hideout.js, so its door opens straight onto that pavement
 //   coffin  underground: shoot the lid, soil pours in, dig up and climb out, or run out of air
 //   van     closed loading bay with a wall of monitors: the target of this round, live and from all round, and the street it stands in; only free() opens it
 //
-// const c = startCaptivity({ ctx, seed, kind, ammo, vanSpot:[x,z,yaw], target, targetKind })
+// const c = startCaptivity({ ctx, seed, kind, ammo, vanSpot:[x,z,yaw], target, targetKind, hideout })
+//   hideout     cell only: number of the door in HIDEOUTS. -1 or left out: a room without a street, which ends in the dark.
 //   target      van only: () => ({ x, y, z, yaw, kind }) | null, where the living target is at this moment (y = the ground under them, may be
 //               left out). Eight monitors film them there, each from its own side. null: nobody to film, and then the same eight sides are
 //               shown of targetKind (a key of PEOPLE) in a studio, so what hangs there is never the wrong person.
@@ -15,6 +17,7 @@
 //   c.shoot()  true if a round left the pistol (coffin only; elsewhere the pistol has been taken)
 //   c.free()   somebody gets you out          c.hit()  somebody shot the van and it is not open yet: dent and shaft of light
 //   c.state    'held' | 'out' | 'dead'. The picture is black by the time it changes.
+//   c.outside  true from the moment the cell's door gives: draw the street as well, and take over the camera where it stands on 'out'
 //   c.ammo  c.effort 0..1 (how far out you are)  c.pressure 0..1 (how short of breath)
 //   c.feeds(renderer, scene, reveal?)  call once a frame BEFORE the main render. Van only, does nothing elsewhere. The street must be
 //              visible for it: pass reveal(on) to show and hide it yourself, or leave it out and every top-level thing in the scene is
@@ -26,7 +29,8 @@
 import * as THREE from 'three';
 import { PAL, U } from '../style.js';
 import { Builder, rng, mix, ring } from '../kit.js';
-import { BUILDINGS, westLine, eastLine, groundY } from '../layout.js';
+import { BUILDINGS, CURB, westLine, eastLine, groundY } from '../layout.js';
+import { HIDEOUTS } from '../city/hideout.js';
 import { interior, renderInto, mirrorFloor, beam, dust, CONCRETE, WOOD, RUSTY } from './room.js';
 
 let Studio = null; import('./bunker.js').then((m) => { Studio = m.Studio; }).catch((e) => console.error(e)); // only needed when there is nobody to film
@@ -531,13 +535,13 @@ void main(){ vec3 d=normalize(vD), s=normalize(vec3(-.97,.10,.12)); float h=clam
 const _col = new THREE.Color();
 
 // ═════════════════════════ CELL ═════════════════════════
-const CW = 2.1, CD = 1.7, CH = 2.55, DX = -.12, DW = .92, DH = 2.0, STEPS = [.20, .42, .64, .86];
+const CW = 2.1, CD = 1.7, CH = 2.55, DX = -.12, DW = .92, DH = 2.0, STEPS = [.20, .42, .64, .86], WALL = 2.08; // WALL: from the middle of the room to the face of the house
 class Cell extends Stage {
   constructor(ctx) {
     super(ctx, 'cell', [60, -400, 0], { ambient: PAL.slate, ambientPower: .16, haze: .02, slabs: [{ x: -1.70, y: .47, z: .42, w: .74, d: 1.90 }], lamps: [
       { pos: [.34, 2.20, -1.40], color: mix(PAL.lamp, PAL.cream, .35), power: 1.75, range: 7, size: .12 },
       { pos: [.34, 1.62, -1.66], color: mix(PAL.lamp, PAL.white, .3), power: 1.5, range: 5, dir: [-.12, -.30, 1], cone: .36, size: .04 },
-      { pos: [.34, 1.95, -2.95], color: PAL.lamp, power: 0, range: 8, size: .16 },
+      { pos: [.10, 2.35, -3.6], color: mix(PAL.glassBlue, PAL.cream, .6), power: 0, range: 10, size: .5 }, // the daylight, once the door is open
       { pos: [-1.4, 1.2, 1.1], color: PAL.denim, power: .10, range: 4 }] });
     const b = new Builder(), wall = mix(PAL.concrete, PAL.granite, .3), paintC = mix(PAL.bottle, PAL.slate, .45), rnd = rng(33);
     const panel = (x0, x1, y0, y1) => {
@@ -550,11 +554,11 @@ class Cell extends Stage {
     b.at({ z: -CD }, () => { run(-CW, DX - .10, 0, CH); run(DX + DW + .10, CW, 0, CH); run(DX - .10, DX + DW + .10, DH + .10, CH); dado(-CW, DX - .10); dado(DX + DW + .10, CW); });
     b.at({ z: CD, ry: PI }, () => { run(-CW, CW, 0, CH); dado(-CW, CW); }); b.at({ x: -CW, ry: PI / 2 }, () => { run(-CD, CD, 0, CH); dado(-CD, CD); }); b.at({ x: CW, ry: -PI / 2 }, () => { run(-CD, CD, 0, CH); dado(-CD, CD); });
     b.paint(wall, { glow: CONCRETE, k: .8 }).quad([-CW, CH, -CD], [CW, CH, -CD], [CW, CH, CD], [-CW, CH, CD], [0, -1, 0]); for (const x of [-.95, .95]) b.paint(wall, { glow: CONCRETE, k: .95 }).box({ w: .30, h: .24, d: CD * 2 - .01, x, y: CH - .235, z: 0, ch: .028 });
-    // Steel frame of the door, and a stub of corridor behind it.
+    // Steel frame of the door, and the depth of the wall behind it.
     const st = mix(PAL.slate, PAL.soot, .45); b.paint(st, { glow: RUSTY, gloss: .3 }); for (const x of [DX - .055, DX + DW + .055]) b.box({ w: .11, h: DH + .11, d: .20, x, y: 0, z: -CD - .055, ch: .014 }); b.box({ w: DW + .22, h: .11, d: .20, x: DX + DW / 2, y: DH + .001, z: -CD - .055, ch: .014 }); b.box({ w: DW, h: .025, d: .18, x: DX + DW / 2, y: 0, z: -CD - .06, ch: .006 });
     b.paint(st, { gloss: .4, k: 1.2 }); for (const y of [.18, .72, 1.26, 1.82]) for (const x of [DX - .055, DX + DW + .055]) b.at({ x, y, z: -CD + .045 }, () => domes(b, [[0, 0]], .011));
-    const c0 = -CD - .15, c1 = -3.75; b.paint(wall, { glow: CONCRETE, k: .9 }); b.quad([-.75, 0, c0], [-.75, 0, c1], [-.75, 2.35, c1], [-.75, 2.35, c0], [1, 0, 0]); b.quad([1.45, 0, c0], [1.45, 0, c1], [1.45, 2.35, c1], [1.45, 2.35, c0], [-1, 0, 0]); b.quad([-.75, 0, c1], [1.45, 0, c1], [1.45, 2.35, c1], [-.75, 2.35, c1], [0, 0, 1]); b.quad([-.75, 2.35, c0], [1.45, 2.35, c0], [1.45, 2.35, c1], [-.75, 2.35, c1], [0, -1, 0]); b.paint(mix(PAL.paverDark, PAL.umber, .3), { gloss: .2 }).quad([-.75, .002, c0], [1.45, .002, c0], [1.45, .002, c1], [-.75, .002, c1], [0, 1, 0]); b.quad([-.75, 0, c0], [DX - .1, 0, c0], [DX - .1, 2.35, c0], [-.75, 2.35, c0], [0, 0, -1]); b.quad([DX + DW + .1, 0, c0], [1.45, 0, c0], [1.45, 2.35, c0], [DX + DW + .1, 2.35, c0], [0, 0, -1]);
-    b.paint(PAL.lamp, { glow: 1.1 }).box({ w: .10, h: .05, d: 1.0, x: .34, y: 2.275, z: -2.95, ch: .02 }); b.paint(st, { gloss: .3 }).box({ w: .16, h: .03, d: 1.08, x: .34, y: 2.32, z: -2.95, ch: .01 });
+    // The rest of the wall's thickness, and then the street.
+    const c0 = -CD - .14, c1 = -WALL + .005, X0 = DX - .004, X1 = DX + DW + .004; b.paint(wall, { glow: CONCRETE, k: .9 }); b.quad([X0, 0, c0], [X0, 0, c1], [X0, DH, c1], [X0, DH, c0], [1, 0, 0]); b.quad([X1, 0, c0], [X1, 0, c1], [X1, DH, c1], [X1, DH, c0], [-1, 0, 0]); b.quad([X0, DH + .003, c0], [X1, DH + .003, c0], [X1, DH + .003, c1], [X0, DH + .003, c1], [0, -1, 0]); b.paint(mix(PAL.paverDark, PAL.umber, .3), { gloss: .2 }).quad([X0, .002, c0], [X1, .002, c0], [X1, .002, c1], [X0, .002, c1], [0, 1, 0]);
     this.fittings(b, st, rnd); this.mesh(b); this.door(st);
     const f = new Builder(); f.paint(mix(PAL.paverDark, PAL.slate, .4)).quad([-CW, 0, CD], [CW, 0, CD], [CW, 0, -CD - .16], [-CW, 0, -CD - .16], [0, 1, 0]); const fm = this.mesh(f, this.group, interior({ like: this.mat, floor: true })); mirrorFloor(fm, this.group, { low: ctx.low });
     this.group.add(this.ray = beam({ a: [.34, 1.62, -1.70], b: [.05, .92, .75], r0: [.13, .030], r1: [.62, .42], color: PAL.lamp, power: .16 }), dust(this.mat, [-1.3, .1, -1.6, 1.5, 2.2, 1.5], ctx.low ? 60 : 140)); this.puffs = new Puffs(this, 60, mix(PAL.concrete, PAL.sand, .3));
@@ -593,10 +597,11 @@ class Cell extends Stage {
     const k = this.lock = new THREE.Group(), q = new Builder(); this.lockAt = new V3(.795, 1.44, .012); k.position.copy(this.lockAt); d.add(k); q.paint(mix(PAL.soot, PAL.umber, .35), { glow: RUSTY, gloss: .42, k: 1.4 }).box({ w: .168, h: .215, d: .040, y: -.1075, z: .020, ch: .010 }); q.paint(mix(PAL.soot, PAL.umber, .2), { gloss: .45, k: 1.7 }).box({ w: .118, h: .118, d: .008, x: .004, y: -.060, z: .042, ch: .003 });
     q.paint(PAL.ochre, { gloss: .5, k: .7 }).at({ x: -.012, y: -.006, z: .0455, rx: PI / 2 }, () => q.lathe([[.020, 0], [.019, .003], [.014, .004]], 16)); q.paint(PAL.ink).at({ x: -.012, y: -.006, z: .0498 }, () => { q.face(Array.from({ length: 10 }, (_, i) => [Math.cos(i / 10 * TAU) * .0055, .003 + Math.sin(i / 10 * TAU) * .0055, 0]), [0, 0, 1]); q.face([[-.0022, 0, 0], [.0022, 0, 0], [.0036, -.012, 0], [-.0036, -.012, 0]], [0, 0, 1]); }); q.paint(PAL.steel, { gloss: .5 }).box({ w: .05, h: .034, d: .018, x: .100, y: .016, z: .018, ch: .004 }); q.box({ w: .05, h: .026, d: .014, x: .098, y: -.058, z: .018, ch: .004 }); this.mesh(q, k);
     const s = new Builder(); s.paint(PAL.steel, { gloss: .5 }).at({ rx: PI / 2 }, () => { s.lathe([[.0045, -.034], [.0050, -.030], [.0050, 0], [.0105, .0005], [.0105, .0030], [.0080, .0050], [.001, .0056]], 12); }); s.paint(PAL.ink).box({ w: .017, h: .0026, d: .001, y: -.0013, z: .0055, ch: .0003 }); const sg = s.geometry(); this.screws = [[-.068, .092], [.068, .092], [-.068, -.092], [.068, -.092]].map(([x, y]) => { const m = new THREE.Mesh(sg, this.mat); k.add(m); return { m, x, y, v: new V3(), w: 0, free: false, turn: hash(x * 100, y * 100) * PI }; });
-    this.keeper = new Builder(); this.keeper.paint(st, { glow: RUSTY, gloss: .3 }).box({ w: .075, h: .20, d: .036, x: DX + DW + .050, y: 1.34, z: -CD + .064, ch: .008 }); this.mesh(this.keeper);
+    this.keeper = new Builder(); this.keeper.paint(st, { glow: RUSTY, gloss: .3 }).box({ w: .075, h: .20, d: .036, x: DX + DW + .092, y: 1.34, z: -CD + .064, ch: .008 }); this.mesh(this.keeper);
     const g = this.grip = new THREE.Group(); g.position.set(.76, 1.08, .076); g.rotation.y = PI; d.add(g); this.hands = [1, -1].map((m) => { const h = new Hand(this.mat, m, ['relax', 'grip']); g.add(h.mesh); return h; });
   }
-  start(seed, ammo) {
+  start(seed, ammo, vanSpot, target, targetKind, hideout = -1) {
+    const H = HIDEOUTS[hideout]; this.leave(); this.hide = H ? hideout : -1; if (H) this.at.set(H.x - DX - DW / 2, CURB + .012, H.z + WALL); else this.at.set(60, -400, 0); this.group.position.copy(this.at); this.mat.uniforms.uOrigin.value.copy(this.at); // the room stands behind its door
     this.reset(seed, ammo); this.go('wake'); this.eye.set(-1.62, .78, 1.0); this.px = -.25; this.pz = .30; this.at1 = 0; this.idle = 9; this.fast = false; this.leaf.rotation.y = 0; if (this.lock.parent !== this.leaf) this.leaf.add(this.lock); this.lock.position.copy(this.lockAt); this.lock.rotation.set(0, 0, 0); this.lock.visible = true; this.lockV = null; this.rattle.set(0); this.pull.set(0); this.sag.set(0); this.puffs.clear(); this.L[2].power = 0; this.L[1].power = 1.5; this.ray.material.uniforms.power.value = .16; this.ray.visible = true;
     for (const s of this.screws) { if (s.m.parent !== this.lock) this.lock.add(s.m); s.free = false; s.out = 0; s.m.position.set(s.x, s.y, .0405); s.m.rotation.set(0, 0, s.turn); s.v.set(0, 0, 0); } this.stuck = 6 + Math.floor(this.rnd() * 5); this.grain = .0200 + this.rnd() * .0050; this.count = 0; this.swing = 0;
   }
@@ -610,9 +615,12 @@ class Cell extends Stage {
     if (this.effort >= 1) this.release(false);
   }
   release(kicked) {
-    if (this.phase === 'open') return; this.go('open'); this.fast = kicked; this.effort = 1; for (const s of this.screws) if (!s.free) { s.free = true; this.loosen(s.m, s.v, (Math.random() - .5) * 2, 1 + Math.random(), 1.5 + Math.random() * 2); } this.lockV = new V3(); this.loosen(this.lock, this.lockV, kicked ? -.6 : .1, kicked ? 1.4 : .3, kicked ? 2.6 : .5); this.shake = kicked ? 2.2 : .8; this.swing = kicked ? 7 : 0; this.from = this.eye.clone(); this.puffs.add(.74, 1.42, -CD + .08, kicked ? 24 : 8, kicked ? 1.3 : .4, .18, 2.2, .4, 0, 0, .3, .06);
+    if (this.phase === 'open') return; if (this.hide >= 0) this.ctx.hideout?.open(this.hide); this.go('open'); this.fast = kicked; this.effort = 1; for (const s of this.screws) if (!s.free) { s.free = true; this.loosen(s.m, s.v, (Math.random() - .5) * 2, 1 + Math.random(), 1.5 + Math.random() * 2); } this.lockV = new V3(); this.loosen(this.lock, this.lockV, kicked ? -.6 : .1, kicked ? 1.4 : .3, kicked ? 2.6 : .5); this.shake = kicked ? 2.2 : .8; this.swing = kicked ? -7 : -.6; this.from = this.eye.clone(); this.puffs.add(.74, 1.42, -CD + .08, kicked ? 24 : 8, kicked ? 1.3 : .4, .18, 2.2, .4, 0, 0, .3, .06);
   }
   free() { if (this.state === 'held') this.release(true); }
+  get outside() { return this.hide >= 0 && this.phase === 'open'; }
+  /** The street gets its door back; slam: it falls shut behind you. */
+  leave(slam = false) { if (this.hide >= 0) this.ctx.hideout?.shut(this.hide, slam); }
   update(t, dt, camera, input) {
     const i = input || NONE, E = this.eye, L = this.L; this.T += dt; this.pt += dt; if (this.state !== 'held') { this.dark = 1; this.end(t, dt, camera); return; } let pitch = 0, yaw = 0, roll = 0; const p = this.pt;
     if (this.phase === 'wake') { // comes round on the bunk, sits up, stands
@@ -624,10 +632,10 @@ class Cell extends Stage {
       // Let the view turn freely in the room, but hold it on the lock while working.
       this.look(dt, i, -1e4, 1e4, -1.2, 1.2); if (near) { const w = Math.round(this.lx / TAU) * TAU; this.lx -= w; this.tx -= w; this.tx = ease(this.tx, clamp(this.tx, -.85, .75), 4.5, dt); this.ty = ease(this.ty, clamp(this.ty, -.45, .75), 4.5, dt); } this.pull.step(dt);
       E.set(lerp(this.px, .50, k) + wob(t * .5, 1) * .010, 1.58 + wob(t * .7, 4) * .006 - k * .05 - this.pull.x * .10, lerp(this.pz, -1.05, k) + this.pull.x * .55); pitch = this.ly - k * .22 + this.pull.x * .5; yaw = this.lx - k * .16; roll = this.rattle.x * 1.4 + wob(t * .4, 9) * .004;
-    } else { // the door gives; out through it
-      const w = this.fast ? .75 : .35, a = ss(w, w + 1.5, p), b = ss(w + 1.1, w + 3.0, p); this.at1 = Math.max(0, this.at1 - dt * 1.6); this.look(dt, i, -1e4, 1e4, -1.2, 1.2); const k = ss(0, 1, this.at1), F = this.from, back = this.fast ? Math.sin(ss(0, w, p) * PI * .5) * .22 : 0, z = Math.max(F.z, -1.05); const home = Math.round(this.lx / TAU) * TAU;
-      E.set(lerp(F.x, .36, a), 1.57 - Math.abs(Math.sin(p * 4.2)) * .022 * a, lerp(lerp(F.z, Math.max(z, -.95), a) + back * (1 - a), -2.55, b)); pitch = (this.ly - k * .22) * (1 - a); yaw = lerp(this.lx - k * .16, home, a); roll = Math.sin(p * 2.1) * .015;
-      this.swing += ((this.fast ? 60 : 9) * (1.85 - this.leaf.rotation.y) - this.swing * (this.fast ? 6 : 4)) * dt; if (p > .16 || this.fast) this.leaf.rotation.y = clamp(this.leaf.rotation.y + this.swing * dt, 0, 1.92); const o = ss(.1, 1.3, this.leaf.rotation.y); L[2].power = o * 4.2; L[1].power = 1.5 * (1 - o); this.ray.material.uniforms.power.value = .16 * (1 - o); this.dark = ss(w + 2.3, w + 3.1, p); if (p > w + 3.25) this.finish('out');
+    } else { // the lock is off and the door comes in at you: a step back, and out into the street, still stumbling
+      const w = this.fast ? .30 : .10, F = this.from, a = ss(0, w + .55, p), b = ss(w + .75, w + 2.75, p), end = this.hide >= 0 ? -WALL - 1.25 : -WALL + .1; this.at1 = Math.max(0, this.at1 - dt * 3); this.look(dt, i, -1e4, 1e4, -1.2, 1.2); const k = ss(0, 1, this.at1), home = Math.round(this.lx / TAU) * TAU, c = ss(w + .3, w + 1.5, p), z = lerp(F.z, Math.max(F.z, -.42), a), trip = Math.exp(-(((b - .62) / .13) ** 2));
+      E.set(lerp(F.x, .34, a), lerp(lerp(F.y, 1.60, a), 1.66 - .012, b) - trip * .13 - Math.abs(Math.sin(b * PI * 3)) * .022, lerp(z, end, b)); pitch = (this.ly - k * .22) * (1 - c) - trip * .10 - (1 - b) * a * .04; yaw = lerp(this.lx - k * .16, home, c); roll = trip * .05;
+      this.swing += ((this.fast ? 46 : 15) * (-1.62 - this.leaf.rotation.y) - this.swing * (this.fast ? 6 : 5)) * dt; this.leaf.rotation.y = clamp(this.leaf.rotation.y + this.swing * dt, -1.74, 0); const o = ss(.1, 1.2, -this.leaf.rotation.y); L[2].power = o * 5; L[1].power = 1.5 * (1 - o); this.ray.material.uniforms.power.value = .16 * (1 - o); if (this.hide < 0) this.dark = ss(w + 1.2, w + 2.2, p); if (p > w + 2.8) { this.finish('out'); if (this.hide >= 0) this.dark = 0; }
     }
     // Door, lock and hands
     this.rattle.step(dt); this.sag.to = this.effort > .2 ? -.02 - this.effort * .11 : 0; this.sag.step(dt); this.let = Math.max(0, (this.let || 0) - dt * 2.4); if (this.phase !== 'open') this.leaf.rotation.y = clamp(this.rattle.x * .5, -.010, .012);
@@ -809,11 +817,11 @@ class Van extends Stage {
 const KINDS = { cell: Cell, coffin: Coffin, van: Van }, BUILT = new WeakMap();
 const place = (ctx, kind) => { let m = BUILT.get(ctx); if (!m) BUILT.set(ctx, m = {}); return m[kind] || (m[kind] = new KINDS[kind](ctx)); };
 export function warmCaptivity(ctx, kind) { place(ctx, kind); }
-export function startCaptivity({ ctx, seed = 1, kind = 'cell', ammo = 0, vanSpot = [-9.4, 40, 0], target = null, targetKind = null }) {
-  const s = place(ctx, kind in KINDS ? kind : 'cell'); s.start(seed, ammo, vanSpot, target, targetKind);
+export function startCaptivity({ ctx, seed = 1, kind = 'cell', ammo = 0, vanSpot = [-9.4, 40, 0], target = null, targetKind = null, hideout = -1 }) {
+  const s = place(ctx, kind in KINDS ? kind : 'cell'); s.start(seed, ammo, vanSpot, target, targetKind, hideout);
   return {
-    kind, update(t, dt, camera, input) { s.update(t, dt, camera, input); }, shoot() { return s.shoot(); }, free() { s.free(); }, hit() { s.hit(); }, feeds(renderer, scene, reveal) { s.feeds(renderer, scene, reveal); }, dispose() { s.group.visible = false; },
-    get state() { return s.state; }, get ammo() { return s.ammo; }, get effort() { return s.effort; }, get pressure() { return s.pressure; }, get feedCam() { return kind === 'van' && s.state === 'held' ? s.feedCam : null; }, get origin() { return s.at; },
+    kind, update(t, dt, camera, input) { s.update(t, dt, camera, input); }, shoot() { return s.shoot(); }, free() { s.free(); }, hit() { s.hit(); }, feeds(renderer, scene, reveal) { s.feeds(renderer, scene, reveal); }, dispose() { s.group.visible = false; if (s.leave) s.leave(s.state === 'out'); },
+    get outside() { return !!s.outside; }, get state() { return s.state; }, get ammo() { return s.ammo; }, get effort() { return s.effort; }, get pressure() { return s.pressure; }, get feedCam() { return kind === 'van' && s.state === 'held' ? s.feedCam : null; }, get origin() { return s.at; },
   };
 }
 

@@ -43,6 +43,10 @@ const IDLE = { rc: { up: 'stand', four: 'stand4', sit: 'sit', sleep: 'sleep', bi
 const PACE = { rc: { up: 'walk', four: 'prowl', loot: 'carry' }, rp: { up: 'walk', sho: 'march' } };
 // Other takes of the same thing. A pen never writes the same one twice in a row.
 const TAKES = { rc: { rummage: ['rummage', 'rummageB'], scratchEar: ['scratchEar', 'scratchBelly'] }, rp: { turnHead: ['turnHead', 'turnHeadL'] } };
+// Two raccoons side by side never do the same thing: whoever starts second does something else of the same attitude, or the same half a round later.
+const ELSE = { up: ['look', 'eat', 'washHands', 'scratchEar', 'stand', 'scratchBelly', 'alert', 'laugh'], rim: ['rummage', 'rummageB'] }, SWAP = new Set([...ELSE.up, 'dance', ...ELSE.rim]);
+// Room a raccoon takes up: a rod along his body this far before and behind his feet, .24 thick all round. FIRM: tied to a bin or a sack, so the others give way.
+const LONG = { up: .06, four: .21, loot: .06, sit: .02, sleep: .08, bin: .10, hid: .10, rim: .28 }, FIRM = new Set(['digBag', 'climbOut', 'climbIn', 'popUp', 'steal', 'rummage', 'rummageB', 'peek']), GIRTH = .24, TAIL = .16;
 const HELD = new Set(['beckon', 'tapStaff', 'loom', 'wave', 'pose', 'dance', 'laugh', 'shiver', 'leanStaff', 'doze']); // the Reaper's loops in a pose of their own: slow fades in and out
 const SINK = .28; // hidden raccoons sit this much lower than the clip has them, so no ear shows above the rubbish
 
@@ -265,7 +269,9 @@ function openSite(nav, site) {
 
 /** One little scene: who is in it and the words of the stage directions below. */
 class Scene {
-  constructor(nav, site, seed, n) { this.nav = nav; this.site = site; this.r = rng(seed); this.count = n; this.P = []; this.d = Math.floor(this.r() * 8); this.inside = null; this.off = Math.floor(this.r() * 4); }
+  constructor(nav, site, seed, n) { this.nav = nav; this.site = site; this.r = rng(seed); this.count = n; this.P = []; this.d = Math.floor(this.r() * 8); this.inside = null; this.off = Math.floor(this.r() * 4); this.held = []; }
+  /** Who stands where until when. The parts are written one after another but played at the same time, so a place counts as taken until its owner has left it. */
+  keep(p, c) { if (p.at0) p.at0.b = p.t; p.at0 = c ? { p, x: c.x, z: c.z, b: Infinity } : null; if (c) this.held.push(p.at0); }
   n(a, b) { return a + this.r() * (b - a); }
   odds(p) { return this.r() < p; }
   one(...a) { return a[Math.floor(this.r() * a.length)]; }
@@ -283,12 +289,12 @@ class Scene {
   /** Best free place of a kind. */
   spot(p, type) {
     const S = this.site.s.spots, L = type === 'dig' ? S.digBag : type === 'rim' ? S.rummage : type === 'sleep' ? [...S.sleep, ...this.site.ring] : type === 'sit' ? [...S.sit, ...this.site.ring] : [...S.stand, ...S.eat, ...this.site.ring]; let best = null, bc = 1e9;
-    for (const c of L) { if (this.P.some((q) => q !== p && (q.sp ? dist(q.sp.x, q.sp.z, c.x, c.z) < .74 : !q.done && q.pose !== 'hid' && q.pose !== 'bin' && dist(q.x, q.z, c.x, c.z) < .6))) continue; const q = this.r() * 1.1 + dist(p.x, p.z, c.x, c.z) * .22 + Math.max(0, .15 - laneAt(c.x, c.z).d) * 4; if (q < bc) { bc = q; best = c; } }
+    for (const c of L) { if (this.held.some((h) => h.p !== p && h.b > p.t - .5 && dist(h.x, h.z, c.x, c.z) < .74) || this.P.some((q) => q !== p && (q.sp ? dist(q.sp.x, q.sp.z, c.x, c.z) < .74 : !q.done && q.pose !== 'hid' && q.pose !== 'bin' && dist(q.x, q.z, c.x, c.z) < .6))) continue; const q = this.r() * 1.1 + dist(p.x, p.z, c.x, c.z) * .22 + Math.max(0, .15 - laneAt(c.x, c.z).d) * 4; if (q < bc) { bc = q; best = c; } }
     return best;
   }
   /** Goes to a free place of that kind; false if there is none. */
   to(p, type = 'stand', how) {
-    if (this.inside === p) { p.be('up'); this.inside = null; } p.be(p.pose === 'four' ? 'four' : 'up'); p.sp = null; const c = this.spot(p, type); if (!c) { p.sp = { x: p.x, z: p.z }; return false; } p.sp = c;
+    if (this.inside === p) { p.be('up'); this.inside = null; } p.be(p.pose === 'four' ? 'four' : 'up'); p.sp = null; const c = this.spot(p, type); if (!c) { p.sp = { x: p.x, z: p.z }; this.keep(p, p.sp); return false; } p.sp = c; this.keep(p, c);
     const G = how || this.one('sneak', 'walk', 'walk', 'prowl'), food = type === 'dig' || type === 'rim';
     if (food) { const q = type === 'rim' ? .42 : .34, f = [c.x - Math.sin(c.yaw) * q, c.z - Math.cos(c.yaw) * q]; p.go(round(this.nav, this.site, p.x, p.z, f[0], f[1]), G); p.be('up'); p.turnTo(c.yaw); if (type === 'rim') p.rs = c; else p.go([[c.x, c.z]], 'sneak').turnTo(c.yaw); }
     else { p.go(round(this.nav, this.site, p.x, p.z, c.x, c.z), G); p.turnTo(c.yaw + this.n(-.25, .25)); } return true;
@@ -303,11 +309,11 @@ class Scene {
     if (p.done) return; if (p === this.inside) { if (this.odds(.5) || !this.site.doors.length) { p.be('hid').hid(1); p.done = true; return; } p.be('up'); this.inside = null; }
     const D = this.site.doors; let d = other ? D[this.d++ % D.length] : p.door || D[this.d++ % D.length]; if (!d) { p.done = true; return; } if (other && d === p.door && D.length > 1) d = D[this.d++ % D.length];
     if (p.pose === 'loot') { how = 'carry'; for (const e of D) if (new Way(e.pts).len < new Way(d.pts).len) d = e; } else p.be(GAIT.rc[how].pose === 'four' ? 'four' : 'up'); // a bag is slow going: the short way
-    p.sp = null; p.done = true; const L = back(d.pts), all = [[p.x, p.z], ...round(this.nav, this.site, p.x, p.z, L[0][0], L[0][1]), ...L.slice(1)], len = new Way(all).len;
+    this.keep(p, null); p.sp = null; p.done = true; const L = back(d.pts), all = [[p.x, p.z], ...round(this.nav, this.site, p.x, p.z, L[0][0], L[0][1]), ...L.slice(1)], len = new Way(all).len;
     if (how !== 'carry' && how !== 'scurry' && len > 8) { const [a, b] = cut(all, len - this.n(3, 6)); p.go(a.slice(1), how).go(b.slice(1), 'scurry'); } else p.go(all.slice(1), how); // unhurried at first, then off
     p.loop(p.pose === 'loot' ? 'eat' : p.pose === 'four' ? 'stand4' : 'look', 1);
   }
-  hideIn(p) { const S = this.site.s.spots; if (this.inside || !S.climbIn.length) return false; const c = S.climbIn[0]; p.be('up'); p.sp = null; p.go(round(this.nav, this.site, p.x, p.z, c.x, c.z), 'sneak').turnTo(c.yaw).dive(S.peek[0]); this.inside = p; return true; }
+  hideIn(p) { const S = this.site.s.spots; if (this.inside || !S.climbIn.length) return false; const c = S.climbIn[0]; p.be('up'); this.keep(p, null); p.sp = null; p.go(round(this.nav, this.site, p.x, p.z, c.x, c.z), 'sneak').turnTo(c.yaw).dive(S.peek[0]); this.inside = p; return true; }
   meet(...L) { const T = Math.max(...L.map((p) => p.t)); for (const p of L) p.until(T); return T; }
   /** Everyone comes in one after another and finds a place. */
   troop(n = this.count, gap = 1.4) { const L = []; let t = 0; for (let i = 0; i < n; i++) { const p = this.in(null, t); this.to(p); L.push(p); t += this.n(gap * .6, gap * 1.6); } return L; }
@@ -339,7 +345,7 @@ const SCRIPTS = [
   } },
   { id: 'theft', min: 2, max: 3, need: 'food', play(S) {
     const a = S.in(); S.forage(a, S.n(9, 15)); S.to(a); const T = a.t; a.loop('washHands', S.n(8, 11)); const b = S.in(null, 0); b.until(0); S.to(b, 'stand', 'sneak'); b.until(T - S.n(0, 1.5)); S.to(b, S.site.s.spots.digBag.length ? 'dig' : 'rim', 'sneak'); b.be('loot'); const G = b.t; S.out(b, 'carry', true);
-    a.until(G - .4).loop('alert', S.n(1.4, 2.2)).loop('hiss', 1.6); const e = S.site.ring[1] || S.site.ring[0]; if (e) { a.sp = null; a.go(round(S.nav, S.site, a.x, a.z, e.x, e.z), 'scurry').loop('hiss', 3.2); } a.once('shrug'); if (S.count > 2) { const c = S.in(null, 5); S.to(c); c.until(G).loop('laugh', S.n(3, 5)).loop('eat', S.n(4, 7)); } S.forage(a, S.n(4, 8)); S.away();
+    a.until(G - .4).loop('alert', S.n(1.4, 2.2)).loop('hiss', 1.6); const e = S.site.ring[1] || S.site.ring[0]; if (e) { S.keep(a, e); a.sp = null; a.go(round(S.nav, S.site, a.x, a.z, e.x, e.z), 'scurry').loop('hiss', 3.2); } a.once('shrug'); if (S.count > 2) { const c = S.in(null, 5); S.to(c); c.until(G).loop('laugh', S.n(3, 5)).loop('eat', S.n(4, 7)); } S.forage(a, S.n(4, 8)); S.away();
   } },
   { id: 'over the shoulder', min: 1, max: 3, need: 'food', play(S) {
     const L = S.troop(), a = L[0], k = 3 + Math.floor(S.r() * 3); for (let i = 0; i < k; i++) { S.forage(a, S.n(3, 6), 'walk'); a.be('up'); const f = a.last.w0 + a.last.dw; a.turnTo(f + S.one(1.5, -1.5, 1.9, -1.9)).once('throw'); if (S.odds(.3)) a.once('shrug'); } a.loop('alert', 1.6); for (const q of L.slice(1)) { q.until(S.n(9, 13)).face(a.x, a.z).loop('look', 3).loop(S.one('laugh', 'alert'), 3); S.to(q); q.loop('eat', S.n(4, 9)).until(a.t - 3).once('shrug'); } S.away();
@@ -481,7 +487,7 @@ const headcount = (u) => (u < .46 ? 1 : u < .72 ? 2 : u < .87 ? 3 : u < .945 ? 4
 const since = (t, t0) => { const d = t - t0; return d < -DAY / 2 ? d + DAY : d > DAY / 2 ? d - DAY : d; };
 
 function actor(re) {
-  const a = { person: re ? 'reaper:A' : 'raccoon:A', visitor: true, re, on: false, shown: false, x: undefined, y: 0, z: undefined, yaw: 0, clip: 'stand', phase: 0, clip2: null, phase2: 0, mix: 0, size: 1, tempo: 1, site: null, tr: null, t0: 0, local: 0, ov: null, ou: 0, kind: '', jump: -1, away: false, fl: null, tail: { clip: 'stand', phase: 0, x: 0, y: 0, z: 0, yaw: 0 }, tk: 9, side: 0, cool: 0, shy: 0, calm: 0, fright: -1, nerve: 1, stuck: 0, deaf: 0, eye: { x: 0, y: 1.6, z: 0 },
+  const a = { person: re ? 'reaper:A' : 'raccoon:A', visitor: true, re, on: false, shown: false, x: undefined, y: 0, z: undefined, yaw: 0, clip: 'stand', phase: 0, clip2: null, phase2: 0, mix: 0, size: 1, tempo: 1, site: null, tr: null, t0: 0, local: 0, ov: null, ou: 0, kind: '', jump: -1, away: false, fl: null, tail: { clip: 'stand', phase: 0, x: 0, y: 0, z: 0, yaw: 0 }, tk: 9, side: 0, ox: 0, oz: 0, way: false, firm: false, long: 0, vg: null, vc: null, vp: 0, wg: null, wc: null, wp: 0, cool: 0, shy: 0, calm: 0, fright: -1, nerve: 1, stuck: 0, deaf: 0, eye: { x: 0, y: 1.6, z: 0 },
     at(t, o) { if (!a.shown) { o.hide = true; return; } o.x = a.x; o.y = a.y; o.z = a.z; o.yaw = a.yaw; o.clip = a.clip; o.phase = a.phase; o.clip2 = a.clip2; o.phase2 = a.phase2; o.mix = a.mix; o.s = a.size; o.pin = true; if (a.re && a.ov && a.kind === 'notice' && !/^turnHead/.test(a.clip)) { o.gaze = a.eye; o.gazeK = .7; } } }; // his way is his own: he steers round people himself
   return a;
 }
@@ -522,7 +528,7 @@ export class Visitors {
   }
   free() { for (let i = 0; i < POOL; i++) if (!this.list[i].on) return this.list[i]; return null; }
   cast(a, p, t0, t, person, site) {
-    a.person = person; a.on = true; a.shown = false; a.x = undefined; a.tr = p.tr; a.t0 = t0; a.local = since(t, t0); a.ov = null; a.away = false; a.jump = -1; a.tk = 9; a.side = 0; a.cool = 0; a.shy = 0; a.calm = 0; a.fright = -1; a.stuck = 0; a.deaf = 0; a.site = site; a.size = p.size; a.tempo = p.k; a.nerve = .8 + Math.random() * .45;
+    a.person = person; a.on = true; a.shown = false; a.x = undefined; a.tr = p.tr; a.t0 = t0; a.local = since(t, t0); a.ov = null; a.away = false; a.jump = -1; a.tk = 9; a.side = a.ox = a.oz = 0; a.vg = a.wg = null; a.cool = 0; a.shy = 0; a.calm = 0; a.fright = -1; a.stuck = 0; a.deaf = 0; a.site = site; a.size = p.size; a.tempo = p.k; a.nerve = .8 + Math.random() * .45;
   }
   /** Prepares at most one scene per call, only those a player could come across. */
   direct(t) {
@@ -548,7 +554,7 @@ export class Visitors {
     return !walled(m.x, m.z, x, z);
   }
   pen(a, g, r = Math.random) { return new Pen(a.re ? 'rp' : 'rc', { x: a.x, y: a.y, z: a.z, yaw: a.yaw, pose: g.pose, clip: a.clip, phase: a.phase, foot: g.foot, rs: g.rs, binY: g.binY }, r, a.tempo, a.size); }
-  play(a, p, kind) { a.ov = p.tr; a.ou = 0; a.kind = kind; a.jump = -1; a.tk = 9; }
+  play(a, p, kind) { a.ox = a.oz = 0; a.ov = p.tr; a.ou = 0; a.kind = kind; a.jump = -1; a.tk = 9; }
   /** Stops and stares, then goes on with what he was doing. */
   stare(a, g) {
     const me = this.me, R = Math.random, p = this.pen(a, g), y = a.yaw, d = dist(a.x, a.z, me.x, me.z), to = wrap(Math.atan2(me.x - a.x, me.z - a.z) - y);
@@ -581,6 +587,48 @@ export class Visitors {
     else { p.turnTo(y + to); const u = R(); if (d < 3.4 && u < .4) p.loop('loom', 3 + R() * 2); else if (u < .4) p.loop('freeze', 3 + R() * 4); else if (u < .55) p.once('nod').loop('stand', 1 + R()); else if (u < .76) p.once('point'); else p.loop('beckon', 3.4 + R() * 3.4); p.loop('stand', .8 + R()).turnTo(y); }
     this.play(a, p, 'notice'); a.cool = 28 + R() * 40;
   }
+  /** Second to start the same thing beside another: something else, or out of step. Kept until the piece is over, and faded like any other. */
+  vary(a, g, u) {
+    const tr = a.ov || a.tr; if (a.vg !== g) {
+      a.wg = a.vg; a.wc = a.vc; a.wp = a.vp; a.vg = g; a.vc = null; a.vp = 0;
+      if (g.fade === 0 && a.wg && a.wg.clip === g.clip) { a.vc = a.wc; a.vp = a.wp; }
+      else if (!g.way && !g.turn && !g.once && !g.fix && g.T > .9 && g.clip !== 'chaseTail') {
+        const near = (c) => { for (const b of this.list) if (b !== a && !b.re && b.shown && b.x !== undefined && b.clip === c && dist(b.x, b.z, _o.x, _o.z) < 3.4) return b; return null; }, b = near(g.clip);
+        if (b && SWAP.has(g.clip)) { const L = ELSE[g.pose] || ELSE.up, n = Math.floor(Math.random() * L.length); for (let i = 0; i < L.length; i++) { const c = L[(n + i) % L.length]; if (c !== g.clip && RC[c] && !near(c)) { a.vc = c; break; } } if (!a.vc) a.vp = .5; }
+        else if (b) { const d = mod(_o.phase - b.phase, 1); if (d < .3 || d > .7) a.vp = .5; }
+      }
+    }
+    if (a.vc) { _o.clip = a.vc; _o.phase = u * a.tempo / RC[a.vc].dur; } else _o.phase += a.vp;
+    if (_o.clip2 && a.wg && tr.i > 0 && tr.q[tr.i - 1] === a.wg) { if (a.wc) { _o.clip2 = a.wc; _o.phase2 = u * a.tempo / RC[a.wc].dur; } else _o.phase2 += a.wp; }
+  }
+  /** At the end of his plan with somebody still looking: he does not freeze there, but potters about a little and goes off to the next corner. */
+  linger(a, g) {
+    const R = Math.random, p = this.pen(a, g), N = this.nav.nooks; let here = null, hd = 1e9; for (const n of N) { const d = dist(n.x, n.z, a.x, a.z); if (n.side === Math.sign(a.x) && d < hd) { hd = d; here = n; } }
+    const L = ['look', 'stand4', 'scratchEar', 'washHands', 'alert', 'sit', 'eat'], n = 1 + Math.floor(R() * 3); let k = Math.floor(R() * L.length); for (let i = 0; i < n; i++) { p.loop(L[k % L.length], 1.6 + R() * 3); k += 1 + Math.floor(R() * 5); }
+    if (here) for (const q of N) { if (q.side !== here.side || q.block !== here.block || dist(q.x, q.z, a.x, a.z) < 8) continue; let x = q.x + (R() - .5) * 2, z = q.z + (R() - .5) * 1.6; if (!this.nav.clear(x, z, .3)) { x = q.x; z = q.z; } const W = this.nav.path(a.x, a.z, x, z); if (!W) continue; p.go(W.slice(1), ['walk', 'prowl', 'walk', 'sneak', 'scurry'][Math.floor(R() * 5)]); break; }
+    p.loop(R() < .5 ? 'look' : 'stand4', 1); a.tr = p.tr; a.t0 = this.t; a.local = 0; a.site = null; a.ov = null; a.kind = ''; a.jump = -1; a.side = a.ox = a.oz = 0; a.tk = 9;
+  }
+  /** Nobody stands in anybody: raccoons keep a body's width between them and step aside for people. The one who is walking gives way first. */
+  apart(h, others) {
+    const L = this.list, me = this.me, fade = Math.exp(-h * 1.1), most = 2.4 * h; for (const a of L) { a.nx = a.ox * fade; a.nz = a.oz * fade; }
+    for (let i = 0; i < L.length; i++) {
+      const a = L[i]; if (a.re || !a.shown || a.x === undefined) continue; const as = Math.sin(a.yaw), ac = Math.cos(a.yaw);
+      for (let j = i + 1; j < L.length; j++) {
+        const b = L[j]; if (b.re || !b.shown || b.x === undefined) continue; const ax = a.x - a.ox + a.nx, az = a.z - a.oz + a.nz, dx = b.x - b.ox + b.nx - ax, dz = b.z - b.oz + b.nz - az; if (dx * dx + dz * dz > 2 || Math.abs(a.y - b.y) > 1) continue;
+        // Closest points of the two rods, by trying each one's ends and middle against the other
+        const bs = Math.sin(b.yaw), bc = Math.cos(b.yaw); let q = 1e9, ux = 0, uz = 0;
+        for (let k = 0; k < 6; k++) { const own = k < 3, m = k % 3 / 2, u = lerp(-TAIL, own ? a.long : b.long, m); let px, pz; if (own) { px = as * u; pz = ac * u; const v = clamp((px - dx) * bs + (pz - dz) * bc, -TAIL, b.long); px = dx + bs * v - px; pz = dz + bc * v - pz; } else { px = dx + bs * u; pz = dz + bc * u; const v = clamp(px * as + pz * ac, -TAIL, a.long); px -= as * v; pz -= ac * v; } const d = px * px + pz * pz; if (d < q) { q = d; ux = px; uz = pz; } }
+        const d = Math.sqrt(q), need = GIRTH * 2 + .02; if (d > need + .16) continue; if (d < .02) { ux = Math.cos(a.yaw + i); uz = -Math.sin(a.yaw + i); } else { ux /= d; uz /= d; }
+        const wa = a.firm ? 0 : a.way ? 1 : .2, wb = b.firm ? 0 : b.way ? 1 : .2, w = wa + wb; if (!w) continue; const g = d < need ? need - d + most * .1 : (need + .16 - d) * Math.min(1, h * 5);
+        a.nx -= ux * g * wa / w; a.nz -= uz * g * wa / w; b.nx += ux * g * wb / w; b.nz += uz * g * wb / w;
+      }
+      if (a.firm || dist(a.x, a.z, me.x, me.z) > 45) continue;
+      for (let j = -1; j < others.length; j++) { const o = j < 0 ? me.on ? me : null : others[j]; if (!o || o.visitor || o.x === undefined || o.x === null || (o.o && o.o.hide)) continue; const dx = a.x - a.ox + a.nx - o.x, dz = a.z - a.oz + a.nz - o.z; if (dx > .9 || dx < -.9 || dz > .9 || dz < -.9) continue; const v = clamp(-(dx * as + dz * ac), -TAIL, a.long), px = dx + as * v, pz = dz + ac * v, d = Math.hypot(px, pz) || .01, need = GIRTH + .27; if (d < need) { a.nx += px / d * (need - d); a.nz += pz / d * (need - d); } }
+    }
+    for (const a of L) if (!a.re && a.shown && a.x !== undefined) {
+      let x = a.nx - a.ox, z = a.nz - a.oz; const d = Math.hypot(x, z); if (d < 1e-5) continue; if (d > most) { x *= most / d; z *= most / d; } let X = a.x + x, Z = a.z + z; if (Math.abs(a.nx) + Math.abs(a.nz) > .03 && Math.abs(a.nx) + Math.abs(a.nz) > Math.abs(a.ox) + Math.abs(a.oz) && !this.nav.clear(X, Z, .2)) { const p = this.nav.p; if (Math.hypot(p.x - a.x, p.z - a.z) > most * 1.5) continue; X = p.x; Z = p.z; } a.ox += X - a.x; a.oz += Z - a.z; a.x = X; a.z = Z; // along a wall, never into it
+    }
+  }
   sh(a) { return since(this.t, a.t0); }
   drop(a) { a.on = a.shown = false; a.ov = null; a.x = a.z = undefined; }
 
@@ -598,22 +646,24 @@ export class Visitors {
     }
     if (a.ov) {
       a.ou += h; g = a.ov.at(a.ou, _o); k = a.ou - g.t;
-      if (a.ou >= a.ov.T) { if (a.kind === 'flee') { a.away = true; if (!this.seen(a, _o.x, _o.z)) { a.shown = false; a.x = undefined; return; } } else if (a.kind === 'halt' && a.stuck < 5 && this.mind(a, tr.q[tr.i], 0, others)) { a.ov.T += .5; a.stuck += .5; } else end = true; }
+      if (a.ou >= a.ov.T) { if (a.kind === 'flee') { a.away = true; if (!this.seen(a, _o.x, _o.z)) { a.shown = false; a.x = undefined; return; } if (a.ou > a.ov.T + .8) { a.away = false; this.linger(a, g); return; } } else if (a.kind === 'halt' && a.stuck < 5 && this.mind(a, tr.q[tr.i], 0, others)) { a.ov.T += .5; a.stuck += .5; } else end = true; }
     } else {
       const c = tr.q[tr.i], lag = sh - a.local; let n = a.local + h * (lag > .02 && !c.cross ? 1 + Math.min(a.re ? .1 : .25, lag) : 1); n = Math.max(a.local, Math.min(n, sh));
       if (c.hold && lag > .4 && n >= c.t + c.T - .03 && (lag + .4) % CYCLE > .8) { c.ex += h; n = a.local; } a.local = n; // late at the kerb: he takes the next green
       g = tr.at(n, _o); k = n - g.t;
     }
     if (!a.shown) { if (a.local < (tr.t0 || 0)) return; if (g.pose !== 'hid' && this.seen(a, _o.x, _o.z)) { if (sh > tr.T) this.drop(a); return; } a.shown = true; }
+    if (!a.re) this.vary(a, g, a.ov ? a.ou : a.local);
     let { x, y, z, yaw } = _o, clip2 = _o.clip2, ph2 = _o.phase2, mix = _o.mix; const near = dist(x, z, me.x, me.z) < 40;
     if (!a.ov) {
       if (g.way && near && a.x !== undefined) { const stop = this.mind(a, g, k, others); if (!stop) a.stuck = Math.max(0, a.stuck - h * .3); a.stop = stop; } else { this.want = 0; a.stop = 0; }
       a.side += clamp(this.want - a.side, -h * .55, h * .55); x += Math.cos(yaw) * a.side; z -= Math.sin(yaw) * a.side;
     }
+    x += a.ox; z += a.oz; a.way = !!g.way; a.firm = FIRM.has(g.clip) || g.mv > 0; a.long = g.clip === 'digBag' ? .28 : LONG[g.pose] ?? .06;
     if (a.tk < .45) { a.tk += h; const m = ss(0, .45, a.tk), q = a.tail; x = lerp(q.x, x, m); y = lerp(q.y, y, m); z = lerp(q.z, z, m); yaw = q.yaw + wrap(yaw - q.yaw) * m; clip2 = q.clip; ph2 = q.phase; mix = 1 - m; }
     a.x = x; a.y = y; a.z = z; a.yaw = yaw; a.clip = _o.clip; a.phase = _o.phase; a.clip2 = clip2; a.phase2 = ph2; a.mix = mix;
-    if (end) { const q = a.tail; q.clip = a.clip; q.phase = a.phase; q.x = x; q.y = y; q.z = z; q.yaw = yaw; if (a.jump >= 0) { a.local = a.jump; a.side = 0; } a.ov = null; a.kind = ''; a.tk = 0; a.jump = -1; return; }
-    if (!a.ov && a.local >= tr.T) { if (g.pose === 'hid' || !this.seen(a, x, z)) this.drop(a); return; }
+    if (end) { const q = a.tail; q.clip = a.clip; q.phase = a.phase; q.x = x; q.y = y; q.z = z; q.yaw = yaw; if (a.jump >= 0) { a.local = a.jump; a.side = 0; } a.ov = null; a.kind = ''; a.tk = 0; a.jump = -1; a.ox = a.oz = 0; return; }
+    if (!a.ov && a.local >= tr.T) { if (g.pose === 'hid' || !this.seen(a, x, z)) this.drop(a); else if (!a.re) this.linger(a, g); return; }
 
     // Nothing private starts in the middle of a cross-fade, a one-off movement or a crossing.
     if (a.fright > 0) a.fright = Math.max(0, a.fright - h); if (!g.safe || mix > 0 || a.tk < .45 || a.ov && a.kind !== 'stare' && a.kind !== 'halt') return; // only those two leave him on the spot where the plan has him
@@ -639,7 +689,7 @@ export class Visitors {
     if (jump) { for (const a of this.list) if (a.on) { a.ov = null; a.away = false; a.shown = false; a.x = undefined; a.side = 0; a.tk = 9; a.fright = -1; a.local = this.sh(a); if (a.local > a.tr.T) this.drop(a); } } // the page was asleep: straight back to the plan
     this.next -= h; if (this.next <= 0 || jump) { this.next = .4; this.direct(t); } this.quiet -= h; if (m.on) { this.reaper.eye.x = m.x; this.reaper.eye.z = m.z; }
     this.post -= h; if (this.post <= 0 || jump) { this.post = .4; this.mail.length = 0; if (this.list.some((a) => a.shown && a.x !== undefined && dist(a.x, a.z, m.x, m.z) < 40)) try { for (const e of DELIVERIES.at(t)) if (e.courier) this.mail.push(e.courier); } catch { /* no deliveries today */ } } // couriers on foot are not in the crowd's list
-    const s = jump ? 0 : h; for (const a of this.list) if (a.on) this.step(a, s, others);
+    const s = jump ? 0 : h; for (const a of this.list) if (a.on) this.step(a, s, others); if (s > 0) this.apart(s, others);
   }
   /** The nearest visitor in sight within r metres, or null. */
   near(x, z, r) { const q = this.hit; let best = null, bd = r; for (const a of this.list) if (a.shown && a.x !== undefined) { const d = dist(a.x, a.z, x, z); if (d < bd) { bd = d; best = a; } } if (!best) return null; q.kind = best.re ? 'reaper' : 'raccoon'; q.person = best.person; q.x = best.x; q.y = best.y; q.z = best.z; q.d = bd; return q; }

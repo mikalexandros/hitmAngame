@@ -93,7 +93,7 @@ export function groundY(x, z) {
 
 // Collision: convex polygons and circles, bucketed. resolve() pushes a body of radius r back out.
 export class Collide {
-  constructor() { this.cells = new Map(); this.S = 12; }
+  constructor() { this.cells = new Map(); this.S = 12; this.nubs = new Map(); }
   _add(o, x0, z0, x1, z1) {
     const S = this.S;
     for (let i = Math.floor((x0 - 1) / S); i <= Math.floor((x1 + 1) / S); i++)
@@ -111,9 +111,16 @@ export class Collide {
     const c = Math.cos(ry), s = Math.sin(ry);
     this.poly([[-w / 2, d / 2], [w / 2, d / 2], [w / 2, -d / 2], [-w / 2, -d / 2]].map(([x, z]) => [cx + x * c + z * s, cz - x * s + z * c]));
   }
+  /** Something small that sticks out (city/edges.js): a straight box, in cells of 1.5 m with .7 m of reach. */
+  nub(x0, z0, x1, z1) { const o = { x0, z0, x1, z1 }, S = 1.5; for (let i = Math.floor((x0 - .7) / S); i <= Math.floor((x1 + .7) / S); i++) for (let j = Math.floor((z0 - .7) / S); j <= Math.floor((z1 + .7) / S); j++) { const k = i * 4096 + j, L = this.nubs.get(k); if (L) L.push(o); else this.nubs.set(k, [o]); } }
   resolve(p, r) {
     for (let it = 0; it < 2; it++) {
-      const list = this.cells.get(Math.floor(p.x / this.S) * 4096 + Math.floor(p.z / this.S)); if (!list) return;
+      const near = this.nubs.get(Math.floor(p.x / 1.5) * 4096 + Math.floor(p.z / 1.5)); if (near) for (const o of near) {
+        const cx = p.x < o.x0 ? o.x0 : p.x > o.x1 ? o.x1 : p.x, cz = p.z < o.z0 ? o.z0 : p.z > o.z1 ? o.z1 : p.z, dx = p.x - cx, dz = p.z - cz, q = dx * dx + dz * dz; if (q >= r * r) continue;
+        if (q > 1e-9) { const d = Math.sqrt(q), g = (r - d) / d; p.x += dx * g; p.z += dz * g; continue; }
+        const l = p.x - o.x0, e = o.x1 - p.x, b = p.z - o.z0, f = o.z1 - p.z, m = Math.min(l, e, b, f); if (m === l) p.x = o.x0 - r; else if (m === e) p.x = o.x1 + r; else if (m === b) p.z = o.z0 - r; else p.z = o.z1 + r;
+      }
+      const list = this.cells.get(Math.floor(p.x / this.S) * 4096 + Math.floor(p.z / this.S)); if (!list) continue;
       for (const o of list) {
         if (o.e) {
           let best = -1e9, nx = 0, nz = 0;
@@ -129,6 +136,7 @@ export class Collide {
   // ── questions, for whoever places or plans something ──
   /** The first thing that a circle overlaps, or null. `skip`: a Set of things to look past. */
   hit(x, z, r, skip) {
+    const near = this.nubs.get(Math.floor(x / 1.5) * 4096 + Math.floor(z / 1.5)); if (near) for (const o of near) { if (skip && skip.has(o)) continue; const dx = Math.max(o.x0 - x, 0, x - o.x1), dz = Math.max(o.z0 - z, 0, z - o.z1); if (dx * dx + dz * dz < r * r) return o; }
     const S = this.S, i1 = Math.floor((x + Math.max(0, r - 1)) / S), j1 = Math.floor((z + Math.max(0, r - 1)) / S); // things already reach 1 m into the cells beside them
     for (let i = Math.floor((x - Math.max(0, r - 1)) / S); i <= i1; i++) for (let j = Math.floor((z - Math.max(0, r - 1)) / S); j <= j1; j++) {
       const list = this.cells.get(i * 4096 + j); if (!list) continue;
@@ -154,12 +162,14 @@ export class Collide {
         return false;
       }
     }
+    if (this.nubs.size) for (let i = Math.floor((cx - R) / 1.5); i <= Math.floor((cx + R) / 1.5); i++) for (let j = Math.floor((cz - R) / 1.5); j <= Math.floor((cz + R) / 1.5); j++) for (const o of this.nubs.get(i * 4096 + j) || [])
+      for (let k = 0; k < 9; k++) { const dx = o.x0 + (o.x1 - o.x0) * (k % 3) / 2 - cx, dz = o.z0 + (o.z1 - o.z0) * Math.floor(k / 3) / 2 - cz; if (Math.abs(dx * c - dz * s) < hw && Math.abs(dx * s + dz * c) < hd) return false; }
     return true;
   }
   /** 0..1: how far a body of radius r gets along a straight line. What it already stands in does not count, so it can always step out. */
   sweep(x0, z0, x1, z1, r = .25) {
     const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz); if (L < 1e-4) return 1;
-    let skip = null; for (let o; (o = this.hit(x0, z0, r, skip)) && (!skip || skip.size < 8);) (skip ||= new Set()).add(o);
+    let skip = null; for (let o; (o = this.hit(x0, z0, r, skip)) && (!skip || skip.size < 16);) (skip ||= new Set()).add(o);
     const n = Math.ceil(L / Math.max(.08, Math.min(.3, r * .7)));
     for (let i = 1; i <= n; i++) {
       if (!this.hit(x0 + dx * i / n, z0 + dz * i / n, r, skip)) continue;

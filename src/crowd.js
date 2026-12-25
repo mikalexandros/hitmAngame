@@ -2,7 +2,7 @@
 // a handful of instanced draw calls with smooth blending between animations.
 import * as THREE from 'three';
 import { paint, skinDepth } from './style.js';
-import { Rig } from './body.js';
+import { rigOf } from './body.js';
 import { groundY } from './layout.js';
 
 const baked = new Map(); // characters sharing one `clips` object and one `bones` array share one baked texture
@@ -31,7 +31,7 @@ function bake(person) {
       for (let r = 0; r < 3; r++) for (let col = 0; col < 4; col++) data[at + r * 4 + col] = m[col * 4 + r];
     }
   }
-  const rig = new Rig(person); try { rig.settle(data, clips, person.clips); } catch (e) { console.error('bodies left as they were posed:', e); }
+  const rig = rigOf(person); try { rig.settle(data, clips); } catch (e) { console.error('bodies left as they were posed:', e); }
   const t = new THREE.DataTexture(data, nB * 12, total / 4, THREE.RGBAFormat, THREE.FloatType), n = nB * 12; t.needsUpdate = true;
   const out = { tex: t, clips, bones: person.bones, rig, data, first, dirty: new Uint8Array(LIVE), up: false, spare: Array.from({ length: LIVE - WALK_LIVE }, (_, i) => LIVE - 1 - i),
     /** P into live row `slot`. Gives the row number for aA. Only that strip of the texture is sent again. */
@@ -42,7 +42,8 @@ function bake(person) {
 /** The same baked animation for anyone who draws a person outside the crowd: { tex, clips }. */
 export const bakePerson = (person) => bake(person);
 
-const BODY = .24, wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x)), clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const REACH = /bow|kneel|pick|crouch|tie/i; // clips that put the head or the knees well in front of the feet
+const BODY = .24, WIDE = .12, APART = .44, wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x)), clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const dice = (a, b) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
 const A4 = new Float32Array(4), B4 = new Float32Array(4), _q = { x: 0, z: 0 }, _s = new THREE.Matrix4(), _t = new THREE.Matrix4();
 let serial = 0;
@@ -50,7 +51,7 @@ let serial = 0;
 export class Crowd {
   /** world: { collide, traffic, hazards, player } (ctx will do; it is read live). Without it nobody bumps into anything. */
   constructor(scene, people, cap, world = {}) {
-    this.world = world; this.t = 0; this.grid = new Map(); this.next = []; this.near = []; this.cars = [];
+    this.world = world; this.t = 0; this.grid = new Map(); this.next = []; this.near = []; this.cars = []; this.folk = [];
     this.kinds = {}; this.frames = 0; this.fr = new THREE.Frustum(); this.pm = new THREE.Matrix4(); this.sp = new THREE.Sphere(new THREE.Vector3(), 1.3); this.v = {};
     for (const [name, person] of Object.entries(people)) {
       const B = bake(person), { tex, clips } = B, mat = paint({ skin: tex }), depth = skinDepth(tex);
@@ -62,8 +63,9 @@ export class Crowd {
         mesh.frustumCulled = false; mesh.count = 0; mesh.receiveShadow = true; mesh.castShadow = lod === 0; mesh.customDepthMaterial = depth; scene.add(mesh);
         return { mesh, A: A.array, B: B.array, aA: A, aB: B, n: 0 };
       });
-      B.P ||= new Float32Array(person.bones.length * 12); B.used = 0;
-      this.kinds[name] = { clips, lods, bake: B, radius: person.radius || (name.startsWith('reaper') ? 2.7 : 1.3) }; // how far any part may reach from the chest (a scythe is long)
+      B.used = 0;
+      this.kinds[name] = { clips, lods, bake: B, rig: rigOf(person, lods[0].mesh.geometry), // the clips are shared, the clothes are not
+         radius: person.radius || (name.startsWith('reaper') ? 2.7 : 1.3) }; // how far any part may reach from the chest (a scythe is long)
     }
   }
   /** list: walkers with at(t, out) filling {x,y,z,yaw,clip,phase,clip2,phase2,mix}. phase is 0..1 through the clip.
@@ -84,14 +86,14 @@ export class Crowd {
       o.y = 0.15; o.mix = 0; o.clip2 = null; o.hide = false; o.s = 1; o.lean = 0; o.pin = false; o.gaze = null; o.gazeK = 0; w.at(t, o, c);
       if (w.over && w.over(t, o)) o.lean = 0;
       if (o.hide) { w.x = undefined; if (w.body) w.body.seen = -9; continue; }
-      const K = this.kinds[w.person], b = w.body || (w.body = this.born(o)); if (K) this.move(w, b, o, K, t, dt, c); w.x = o.x; w.z = o.z;
+      const K = this.kinds[w.person], b = w.body || (w.body = this.born(o)); if (K) this.move(w, b, o, K, t, dt, c); w.x = o.x; w.z = o.z; b.face = o.yaw;
       const d = Math.hypot(o.x - c.x, o.z - c.z); b.row = -1; if (!K || !K.clips[o.clip]) continue;
       this.sp.radius = K.radius * o.s; this.sp.center.set(o.x, o.y + .9, o.z); if (d > 14 && !this.fr.intersectsSphere(this.sp)) continue;
       const L = K.lods[d < NEAR ? 0 : 1], i = L.n; if (i >= L.mesh.instanceMatrix.count) continue; L.n++;
       const m = L.mesh.instanceMatrix.array, j = i * 16, s = Math.sin(o.yaw) * o.s, q = Math.cos(o.yaw) * o.s, lc = Math.cos(o.lean), ls = Math.sin(o.lean);
       m[j] = q * lc; m[j + 1] = o.s * ls; m[j + 2] = -s * lc; m[j + 3] = 0; m[j + 4] = -q * ls; m[j + 5] = o.s * lc; m[j + 6] = s * ls; m[j + 7] = 0; m[j + 8] = s; m[j + 9] = 0; m[j + 10] = q; m[j + 11] = 0; m[j + 12] = o.x; m[j + 13] = o.y; m[j + 14] = o.z; m[j + 15] = 1;
       const two = o.clip2 && K.clips[o.clip2] || null; this.rows(A4, 0, K.clips[o.clip], o.phase, two ? o.mix : 0); if (two) this.rows(B4, 0, two, o.phase2, 0);
-      if (d < 12 && K.bake.rig.ok && K.bake.used < WALK_LIVE && this.alive(w, b, o, K, two, t, dt, d)) { const r = K.bake.write(K.bake.used++, K.bake.P); A4[0] = A4[1] = r; A4[2] = A4[3] = 0; }
+      if (d < 12 && K.rig.ok && K.bake.used < WALK_LIVE && this.alive(w, b, o, K, two, t, dt, m, j)) { const r = K.bake.write(K.bake.used++, b.P); A4[0] = A4[1] = r; A4[2] = A4[3] = 0; }
       for (let k = 0; k < 4; k++) { b.a[k] = L.A[i * 4 + k] = A4[k]; b.b[k] = L.B[i * 4 + k] = B4[k]; } b.row = 0; for (let k = 0; k < 16; k++) b.m[k] = m[j + k];
     }
     for (const k in this.kinds) for (const l of this.kinds[k].lods) { l.mesh.count = l.n; l.mesh.visible = l.n > 0; l.mesh.instanceMatrix.needsUpdate = true; l.aA.needsUpdate = true; l.aB.needsUpdate = true; }
@@ -111,7 +113,7 @@ export class Crowd {
   shift(w, o) { const b = w.body; if (b) { o.x += b.dx; o.z += b.dz; o.yaw += b.yaw; } return o; }
 
   // ───────────────────────── bodies ─────────────────────────
-  born(o) { return { sx: o.x, sz: o.z, dx: 0, dz: 0, yaw: 0, seen: -9, stuck: 0, hold: 0, dir: 0, v: 0, go: 0, halt: 0, ph: 0, sq: 0, sqs: 1, act: null, at: 0, ax: 0, az: 0, gy: 0, gp: 0, gk: 0, id: ++serial, a: new Float32Array(4), b: new Float32Array(4), m: new Float32Array(16), row: -1, pin: false, reach: 1 }; }
+  born(o) { return { face: o.yaw, far: 0, sx: o.x, sz: o.z, dx: 0, dz: 0, yaw: 0, seen: -9, stuck: 0, hold: 0, dir: 0, v: 0, go: 0, halt: 0, ph: 0, sq: 0, sqs: 1, act: null, at: 0, ax: 0, az: 0, gy: 0, gp: 0, gk: 0, id: ++serial, a: new Float32Array(4), b: new Float32Array(4), m: new Float32Array(16), row: -1, pin: false, P: null, J: null, posed: -9, low: false, lie: new Float32Array(6), fix: new Float32Array(12) }; }
   /** Who stands where, in cells of 1.5 m, from the last frame; and the cars worth looking at. */
   gather(list, c) {
     const g = this.grid; g.clear(); this.next.length = list.length; this.list = list;
@@ -129,11 +131,27 @@ export class Crowd {
     const N = this.near; N.length = 0; const i = Math.floor(x / 1.5), j = Math.floor(z / 1.5);
     for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (let k = this.grid.get(a * 4096 + b) ?? -1; k >= 0; k = this.next[k]) { const w = this.list[k]; if (w !== self && w.x !== undefined && N.length < 12) N.push(w); } return N;
   }
+  /** How far apart two pairs of shoulders are: each a short line across the body. Leaves the way from the second to the first in _n. */
+  between(ax, az, ay, bx, bz, by, tie) {
+    const ux = Math.cos(ay) * WIDE, uz = -Math.sin(ay) * WIDE, vx = Math.cos(by) * WIDE, vz = -Math.sin(by) * WIDE, wx = ax - bx, wz = az - bz; let best = 1e9;
+    const near = (px, pz, qx, qz, dx, dz, sgn) => { const k = clamp(((px - qx) * dx + (pz - qz) * dz) / (WIDE * WIDE), -1, 1), x = (px - qx - dx * k) * sgn, z = (pz - qz - dz * k) * sgn, d = x * x + z * z; if (d < best) { best = d; _n.x = x; _n.z = z; } };
+    if (wx * wx + wz * wz > 2.6) return 9; for (let s = -1; s < 2; s += 2) { near(ax + ux * s, az + uz * s, bx, bz, vx, vz, 1); near(bx + vx * s, bz + vz * s, ax, az, ux, uz, -1); }
+    let d = Math.sqrt(best); const c = Math.hypot(wx, wz); if (_n.x * wx + _n.z * wz < 0 || d < .04) { if (c > .02) { _n.x = wx; _n.z = wz; } else { _n.x = tie > 0 ? 1 : -1; _n.z = .1; } const l = Math.hypot(_n.x, _n.z); _n.x /= l; _n.z /= l; return Math.min(d, .04); } _n.x /= d; _n.z /= d; return d;
+  }
+  /** A body with its shoulders out of everything that is built. */
+  squeeze(C, q, yaw) { C.resolve(q, BODY); const x = Math.cos(yaw) * WIDE, z = -Math.sin(yaw) * WIDE; for (let s = -1; s < 2; s += 2) { _p.x = q.x + x * s; _p.z = q.z + z * s; C.resolve(_p, BODY - .04); q.x = _p.x - x * s; q.z = _p.z - z * s; } C.resolve(q, BODY); }
+  /** The player's own body out of everybody's: the last word, after the gentle shoves of player.js. */
+  fend(p, y = 0) {
+    if (y > 1) return; for (const w of this.neighbours(p.x, p.z, null)) { const b = w.body; if (!b || w.inCar || w.friend) continue; const e = b.low ? this.along(p.x, p.z, b.lie) + .08 : this.point(p.x, p.z, w.x, w.z, b.face); if (e < .40) { p.x += _n.x * (.40 - e); p.z += _n.z * (.40 - e); } }
+  }
+  /** The same to somebody lying there: head, hips, feet. */
+  along(px, pz, L) { let best = 1e9; for (let i = 0; i < 4; i += 2) { const vx = L[i + 2] - L[i], vz = L[i + 3] - L[i + 1], k = clamp(((px - L[i]) * vx + (pz - L[i + 1]) * vz) / (vx * vx + vz * vz + 1e-6)), x = px - L[i] - vx * k, z = pz - L[i + 1] - vz * k, d = Math.hypot(x, z); if (d < best) { best = d; _n.x = d > 1e-4 ? x / d : 1; _n.z = d > 1e-4 ? z / d : 0; } } return best; }
+  point(px, pz, bx, bz, by) { const vx = Math.cos(by) * WIDE, vz = -Math.sin(by) * WIDE, k = clamp(((px - bx) * vx + (pz - bz) * vz) / (WIDE * WIDE), -1, 1), x = px - bx - vx * k, z = pz - bz - vz * k, d = Math.hypot(x, z) || 1e-4; _n.x = x / d; _n.z = z / d; return d; }
   /** Turns the place a script asks for into the place a body can have. Changes o. */
   move(w, b, o, K, t, dt, c) {
     const W = this.world, C = W.collide, far = Math.hypot(o.x - c.x, o.z - c.z), leap = Math.hypot(o.x - b.sx, o.z - b.sz), P = W.player, fresh = t - b.seen > .6 || t < b.seen; b.pin = o.pin;
     if (dt === 0 && !fresh) { o.x += b.dx; o.z += b.dz; o.yaw += b.yaw; this.overlay(b, o, K, t); return; } // drawn a second time in the same frame
-    b.seen = t;
+    b.seen = t; b.far += ((REACH.test(o.clip) ? .2 : 0) - b.far) * (1 - Math.exp(-dt * 6));
     if (o.pin || w.friend || !C || !K.bake.rig.ok || far > 70 || fresh || leap > 2.5) {
       const k = fresh || leap > 2.5 || far > 70 ? 0 : Math.exp(-dt * 7); b.dx *= k; b.dz *= k; b.yaw *= k; b.stuck = b.hold = b.go = b.halt = b.sq = 0; b.sx = o.x; b.sz = o.z; b.act = null;
       if (fresh && !o.pin && !w.friend && C && K.bake.rig.ok && far < 70) { _q.x = o.x; _q.z = o.z; C.resolve(_q, BODY); b.dx = _q.x - o.x; b.dz = _q.z - o.z; }
@@ -155,13 +173,19 @@ export class Crowd {
     // Room for each other. Two who meet both give way a little, and turn a shoulder.
     if (far < 40) {
       for (const n of this.neighbours(px, pz, w)) {
-        let dx = _q.x - n.x, dz = _q.z - n.z, d = Math.hypot(dx, dz); if (n.body.pin && n.friend) continue; if (d < 1e-3) { dx = dice(b.id, 1) - .5; dz = .01; d = Math.hypot(dx, dz); }
-        if (d < .48) { const k = (.48 - d) / d * (n.body.pin ? 1 : .5); _q.x += dx * k; _q.z += dz * k; }
-        if (d < 1.15 && sv > .5) { const s = Math.sin(o.yaw), q = Math.cos(o.yaw), f = -(dx * s + dz * q), l = -(dx * q - dz * s); if (f > 0 && Math.abs(l) < .62) side = l >= 0 ? -1 : 1; } // somebody ahead: which side of me do they pass?
+        if (n.body.pin && n.friend || n.inCar) continue; const B = n.body, give = B.pin || B.low ? 1 : .5, most = Math.max(.012, dt * 2.4);
+        if (B.low) { const r = .46 + b.far, d = this.along(_q.x, _q.z, B.lie); if (d < r) { const k = Math.min(r - d, most); _q.x += _n.x * k; _q.z += _n.z * k; } continue; } // round somebody who lies or sits there
+        const d = this.between(_q.x, _q.z, o.yaw + b.yaw, n.x, n.z, B.face, b.id - B.id); if (d > 1.1) continue;
+        // Legs swing and heads bow to the front: behind each other people need more room than side by side.
+        const S0 = Math.sin(o.yaw + b.yaw), Q0 = Math.cos(o.yaw + b.yaw), mine = -(_n.x * S0 + _n.z * Q0), its = _n.x * Math.sin(B.face) + _n.z * Math.cos(B.face), more = Math.max(b.far * clamp(mine * 2 - .8), B.far * clamp(its * 2 - .8), (sv > .5 ? .17 : 0) * clamp(Math.abs(mine) * 2 - .8));
+        if (more > .01 && d >= APART && d < APART + more) { const k = Math.min((APART + more - d) * give, dt * 1.3); _q.x += _n.x * k; _q.z += _n.z * k; }
+        if (d < APART) { const k = Math.min((APART - d) * give, most); _q.x += _n.x * k; _q.z += _n.z * k; }
+        else if (sv > .5 && d < APART + .34) { const u = 1 - (d - APART) / .34, s = Math.sin(o.yaw), q = Math.cos(o.yaw), l = _n.x * q - _n.z * s, k = u * u * .7 * dt * (Math.abs(l) > .12 ? Math.sign(l) : 1); _q.x += q * k; _q.z -= s * k; } // a little aside in good time
+        if (sv > .5) { const dx = n.x - _q.x, dz = n.z - _q.z, s = Math.sin(o.yaw), q = Math.cos(o.yaw), f = dx * s + dz * q, l = dx * q - dz * s; if (f > 0 && f < 1.15 && Math.abs(l) < .72) side = l >= 0 ? -1 : 1; } // somebody ahead: which side of me do they pass?
       }
-      if (P && P.on && !P.inside && (P.y ?? 0) < 1.2) { const dx = _q.x - P.x, dz = _q.z - P.z, d = Math.hypot(dx, dz) || 1e-3; if (d < .50) { const k = (.50 - d) / d; _q.x += dx * k; _q.z += dz * k; } }
+      if (P && P.on && !P.inside && (P.y ?? 0) < 1.2) { const d = this.point(P.x, P.z, _q.x, _q.z, o.yaw + b.yaw); _n.x = -_n.x; _n.z = -_n.z; if (d < .46) { const k = Math.min(.46 - d, Math.max(.02, dt * 3.4)); _q.x += _n.x * k; _q.z += _n.z * k; } }
     }
-    C.resolve(_q, BODY);
+    this.squeeze(C, _q, o.yaw + b.yaw);
     // Did that get anywhere? If not, choose a way round and keep to it for a moment.
     const got = Math.hypot(_q.x - px, _q.z - pz), want = Math.hypot(ex - px, ez - pz); b.dx = _q.x - o.x; b.dz = _q.z - o.z; const left = Math.hypot(b.dx, b.dz);
     b.stuck = left > .45 && want > .004 && got < want * .45 ? b.stuck + dt : Math.max(0, b.stuck - dt * 2);
@@ -188,9 +212,9 @@ export class Crowd {
   }
   lay(o, clip, phase, k) { if (o.clip2 && o.mix > .5) { o.clip = o.clip2; o.phase = o.phase2; } o.clip2 = clip; o.phase2 = phase; o.mix = clamp(k); }
 
-  /** Near enough to see eyes: the head follows something, the arms keep out of walls, cars, other people and the own coat. Leaves the pose in K.bake.P. */
-  alive(w, b, o, K, two, t, dt, d) {
-    const B = K.bake, rig = B.rig, P = B.P; rig.pose(P, B.data, A4, 0, two ? B4 : null, 0, null);
+  /** Near enough to see eyes: the head follows something, the arms keep out of walls, cars, other people and the own coat. Leaves the pose in b.P. M, j = the matrix it will be drawn with. */
+  alive(w, b, o, K, two, t, dt, M, j) {
+    const B = K.bake, rig = K.rig, P = b.P ||= new Float32Array(B.bones.length * 12); rig.pose(P, B.data, A4, 0, two ? B4 : null, 0, null);
     // Where to look. The script knows best; otherwise people glance at whoever is near, or at a car that comes too close.
     let gx = 0, gy = 1.6, gz = 0, k = 0; const W = this.world, me = W.player, n = Math.floor(t / 3.1 + b.id * .618), r = dice(b.id, n);
     if (o.gaze) { gx = o.gaze.x; gy = o.gaze.y; gz = o.gaze.z; k = o.gazeK || 0; }
@@ -202,14 +226,30 @@ export class Crowd {
     let ty = b.gy, tp = b.gp; if (k > 0) { const dx = gx - o.x, dz = gz - o.z, f = Math.hypot(dx, dz); ty = wrap(Math.atan2(dx, dz) - o.yaw); tp = Math.atan2(gy - o.y - 1.58 * o.s, Math.max(f, .3)); if (Math.abs(ty) > 1.75) k = 0; }
     if (k > 0 && b.gk < .03) { b.gy = ty; b.gp = tp; } const e = 1 - Math.exp(-dt * 6); b.gy += wrap(ty - b.gy) * e; b.gp += (tp - b.gp) * e; b.gk += (k - b.gk) * (1 - Math.exp(-dt * (k > b.gk ? 4.5 : 3)));
     if (b.gk > .02 && K.clips[o.clip].touch !== true) rig.look(P, b.gy, b.gp, b.gk, .10);
-    if (d < 9 && !o.lean) {
-      const s = Math.sin(o.yaw), q = Math.cos(o.yaw), S = o.s, C = o.pin ? null : W.collide, N = this.neighbours(o.x, o.z, w), me2 = me && me.on && !o.pin ? me : null, touch = K.clips[o.clip].touch || (two && o.mix > .2 ? two.touch : false);
-      rig.keep(P, touch, C ? (p, rad) => {
-        const X = o.x + (p[0] * q + p[2] * s) * S, Z = o.z + (-p[0] * s + p[2] * q) * S; _q.x = X; _q.z = Z; C.resolve(_q, rad * .7);
-        if (p[1] > .5) { for (const v of N) { const dx = _q.x - v.x, dz = _q.z - v.z, l = Math.hypot(dx, dz) || 1e-3; if (l < .19) { _q.x += dx / l * (.19 - l); _q.z += dz / l * (.19 - l); } } if (me2) { const dx = _q.x - me2.x, dz = _q.z - me2.z, l = Math.hypot(dx, dz) || 1e-3; if (l < .30) { _q.x += dx / l * (.30 - l); _q.z += dz / l * (.30 - l); } } }
-        const dx = (_q.x - X) / S, dz = (_q.z - Z) / S, m = Math.abs(dx) + Math.abs(dz); if (m < 1e-4) return 0; p[0] += dx * q - dz * s; p[2] += dx * s + dz * q; return m;
-      } : null);
-    } return true;
+    if (t - b.posed > .3) b.fix.fill(0);
+    // What the hands could run into: everybody within an arm's length, as they really stand there.
+    const me2 = me && me.on && !me.inside && !w.inCar && (me.y ?? 0) < 1.2 && Math.hypot(me.x - o.x, me.z - o.z) < 1.5 ? me : null, C = o.pin || w.inCar ? null : W.collide, F = this.folk; F.length = 0; H.length = 0;
+    if (!w.inCar) for (const v of this.neighbours(o.x, o.z, w)) { const e = v.body; if (e.P && t - e.posed < .3 && !v.inCar && Math.hypot(v.x - o.x, v.z - o.z) < 1.9) F.push(v); }
+    if (C) for (const h of this.cars) if (Math.hypot(h.x - o.x, h.z - o.z) < (h.hl ?? h.len / 2) + 1.6) H.push(h);
+    const S2 = o.s * o.s; rig.keep(P, C || F.length || me2 ? (p, r) => {
+      const X = M[j] * p[0] + M[j + 4] * p[1] + M[j + 8] * p[2] + M[j + 12], Y = M[j + 1] * p[0] + M[j + 5] * p[1] + M[j + 9] * p[2] + M[j + 13], Z = M[j + 2] * p[0] + M[j + 6] * p[1] + M[j + 10] * p[2] + M[j + 14], R = r * o.s; let x = X, y = Y, z = Z, hit = 0;
+      if (C) { _q.x = x; _q.z = z; C.resolve(_q, R); x = _q.x; z = _q.z; }
+      for (const h of H) { if (y > 1.55) break; const s = Math.sin(h.yaw), q = Math.cos(h.yaw), dx = x - h.x, dz = z - h.z, l = dx * s + dz * q, a = dx * q - dz * s, ol = (h.hl ?? h.len / 2) + R - Math.abs(l), oa = (h.hw ?? .95) + R - Math.abs(a); if (ol <= 0 || oa <= 0) continue; if (oa < ol) { const g = a < 0 ? -oa : oa; x += q * g; z -= s * g; } else { const g = l < 0 ? -ol : ol; x += s * g; z += q * g; } }
+      for (const v of F) {
+        const e = v.body, m = e.m, dx = x - m[12], dy = y - m[13], dz = z - m[14]; if (dx * dx + dz * dz > 1.1) continue; const f = 1 / (m[4] * m[4] + m[5] * m[5] + m[6] * m[6]);
+        _l[0] = (m[0] * dx + m[1] * dy + m[2] * dz) * f; _l[1] = (m[4] * dx + m[5] * dy + m[6] * dz) * f; _l[2] = (m[8] * dx + m[9] * dy + m[10] * dz) * f;
+        if (this.kinds[v.person].rig.expel(e.P, _l, R * Math.sqrt(f), 'lr', r < .02, e.J) > 0) { x = m[0] * _l[0] + m[4] * _l[1] + m[8] * _l[2] + m[12]; y = m[1] * _l[0] + m[5] * _l[1] + m[9] * _l[2] + m[13]; z = m[2] * _l[0] + m[6] * _l[1] + m[10] * _l[2] + m[14]; }
+      }
+      if (me2 && y < (me2.y || 0) + 1.8) { const dx = x - me2.x, dz = z - me2.z, l = Math.hypot(dx, dz) || 1e-3, g = .24 + R - l; if (g > 0) { x += dx / l * g; z += dz / l * g; } }
+      const dx = x - X, dy = y - Y, dz = z - Z; hit = Math.abs(dx) + Math.abs(dy) + Math.abs(dz); if (hit < 1e-4) return 0;
+      p[0] += (M[j] * dx + M[j + 1] * dy + M[j + 2] * dz) / S2; p[1] += (M[j + 4] * dx + M[j + 5] * dy + M[j + 6] * dz) / S2; p[2] += (M[j + 8] * dx + M[j + 9] * dy + M[j + 10] * dz) / S2; return hit;
+    } : null, b.fix, dt);
+    rig.stand(P, b.J ||= new Float64Array(rig.J.length)); b.posed = t; this.lying(b, rig, P, M, j); return true;
+  }
+  /** Somebody on the ground takes up a stretch of it, not a spot: head, hips and feet, for whoever has to walk round them. */
+  lying(b, rig, P, M, j) {
+    const I = rig.index, up = (n) => { const i = I[n], p = rig.bones[i].pos, k = i * 12; for (let r = 0; r < 3; r++) _l[r] = P[k + r * 4] * p[0] + P[k + r * 4 + 1] * p[1] + P[k + r * 4 + 2] * p[2] + P[k + r * 4 + 3]; return _l[1]; };
+    if (!(b.low = up('head') < rig.bones[I.head].pos[1] * .62)) return; let k = 0; for (const n of ['head', 'root', I.lFoot != null ? 'lFoot' : 'root']) { up(n); b.lie[k++] = M[j] * _l[0] + M[j + 4] * _l[1] + M[j + 8] * _l[2] + M[j + 12]; b.lie[k++] = M[j + 2] * _l[0] + M[j + 6] * _l[1] + M[j + 10] * _l[2] + M[j + 14]; }
   }
 }
-const _v = new THREE.Vector3();
+const H = [], _v = new THREE.Vector3(), _n = { x: 0, z: 0 }, _p = { x: 0, z: 0 }, _l = [0, 0, 0];

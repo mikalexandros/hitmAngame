@@ -15,6 +15,7 @@ import { LANES, STREETS, AVE, CURB, CYCLE, WALK, BOUNDS, BUILDINGS, PLAZAS, RECR
 import { rng } from './kit.js';
 import { PEOPLE } from './people.js';
 import { LOOKS } from './game/looks.js'; // adds man#1.., woman#1.. to PEOPLE
+import { heldIn } from './moves.js';
 
 const STEP = .25, DAY = 3600; // metres between path samples, light cycles per clock wrap
 const EASE = 2.8, SETOFF = 1.4; // metres of walking lost by setting off plus stopping, and by setting off alone
@@ -28,7 +29,7 @@ const chance = (a, b) => { let h = Math.imul(a ^ Math.imul(b + 1, 0x9e3779b1), 0
 
 const KIN = {
   run: ['run', 'run2', 'run3'], runPanic: ['runPanic', 'run', 'run2', 'run3'], cower: ['cower', 'cower2'], hurt: ['hurt', 'hurt2', 'hurt3'], startle: ['startle', 'startle2', 'jumpBack'],
-  stand: ['stand', 'stand2', 'stand3', 'stand4', 'waitShift'], look: ['look', 'look2', 'look3'], hail: ['hail', 'hail2'], talk: ['talkA', 'talkB', 'talkC', 'talkD'], argue: ['argue', 'rage', 'angryArms'], film: ['film', 'photo', 'selfie'], phone: ['phone', 'phoneCall'],
+  stand: ['stand', 'stand2', 'stand3', 'stand4', 'waitShift'], look: ['look', 'look2', 'look3'], hail: ['hail', 'hail2'], talk: ['talkA', 'talkB', 'talkC', 'talkD', 'talkE'], argue: ['argue', 'rage', 'angryArms'], film: ['film', 'photo', 'selfie'], phone: ['phone', 'phoneCall'],
 };
 /** One of the clips that may stand in for `name`, chosen by h (0..1). Without any relative: `name` itself. */
 export function kin(clips, name, h = 0) {
@@ -41,7 +42,9 @@ export function fallen(clips, h = 0) { const k = Math.min(2, Math.floor(clamp(h)
 /** 0..1 from up to three shared numbers (hundredths count). */
 export const dice = (a, b = 0, c = 0) => chance(Math.round(a * 100) | 0, (Math.round(b * 100) * 31 + Math.round(c * 100) * 17) | 0);
 /** Clips in which somebody holds a telephone. */
-export const PHONE_CLIPS = new Set(['phone', 'phoneCall', 'photo', 'selfie', 'film', 'walkPhone', 'walkPhoneL', 'walkPhoneR', 'walkPhoneUp', 'startWalkPhone', 'stopWalkPhone']);
+export const PHONE_CLIPS = new Set(['phone', 'phoneCall', 'photo', 'selfie', 'film', 'walkPhone', 'walkPhoneL', 'walkPhoneR', 'walkPhoneUp', 'startWalkPhone', 'stopWalkPhone', 'lowPhoto']);
+/** What somebody has in the right hand in this frame of theirs: 'phone', one of the things in items.js, or null. */
+export const holding = (o) => (PHONE_CLIPS.has(o.clip2 && o.mix > .5 ? o.clip2 : o.clip) ? 'phone' : heldIn(o));
 
 // ---------------------------------------------------------------------------------------------------------
 // Where a body fits, and the way there
@@ -287,10 +290,10 @@ function timeCrossing(D, stops, want, delay) {
   return best;
 }
 /** A loop with no lights: one pause to take in the signs. */
-function timeStroll(D, want, start) {
+function timeStroll(D, want, start, lo = VMIN, hi = VMAX) {
   let best = null, score = 1e9;
   for (let m = 1; m <= 12; m++) if (DAY % m === 0) for (let pause = 6; pause <= 30; pause += 3) {
-    const T = m * CYCLE - pause, V = (D + EASE) / T; if (V < VMIN || V > VMAX) continue;
+    const T = m * CYCLE - pause, V = (D + EASE) / T; if (V < lo || V > hi) continue;
     const s = Math.abs(V - want) * 40 + Math.abs(pause - 13) * .15; if (s < score) { score = s; best = { start, V, m, idle: pause, legs: [{ t: 0, s: 0, d: D, T }] }; }
   }
   return best;
@@ -338,22 +341,40 @@ export const HAILERS = [];
 // ---------------------------------------------------------------------------------------------------------
 // Things people do while they stand
 
-const TALK = ['talkA', 'talkB', 'talkC', 'talkD'], HEAR = ['listen', 'listen', 'listen', 'stand2', 'stand3', 'stand4', 'foldArms', 'waitShift'], SEE = ['look', 'look2', 'look3', 'lookUp', 'lookUp'];
+const TALK = ['talkA', 'talkB', 'talkC', 'talkD', 'talkE', 'talkE'], HEAR = ['listen', 'listen', 'nodAlong', 'nodAlong', 'stand2', 'stand3', 'stand4', 'foldArms', 'waitShift'], SEE = ['look', 'look2', 'look3', 'lookUp', 'lookUp'];
 /** First thing done at a stop of this kind (it has a beginning and an end), then what fills the rest of the time. */
-const LEAD = { shoe: ['tieShoe'], bag: ['checkBag'], lost: ['checkBag'], found: ['shrug', 'scratch'], tick: ['yawn', 'stretch', 'scratch', 'sneeze'], greet: ['waveHi'], hail: ['hail', 'hail2'], signs: ['pointSign', 'stretch', 'scratch', null, null, null] };
+const LEAD = { shoe: ['tieShoe'], bag: ['checkBag'], lost: ['checkBag', 'patPockets', 'patPockets'], found: ['shrug', 'scratch'], tick: ['yawn', 'stretch', 'scratch', 'sneeze', 'neckRoll', 'fixHair', 'fixCoat'], greet: ['waveHi', 'waveHi', 'waveBig'], map: ['readMap'], snack: ['eatSnack'], drink: ['drink'], limber: ['limber'], hail: ['hail', 'hail2'], signs: ['pointSign', 'stretch', 'scratch', null, null, null] };
 const FILL = {
-  light: ['stand', 'stand2', 'stand3', 'stand4', 'waitShift', 'waitShift', 'waitWatch', 'waitLight', 'waitLight', 'waitLight', 'waitHands', 'look2', 'tapFoot', 'tapFoot', 'rub', 'foldArms', 'yawn', 'scratch', 'checkBag', 'phoneCall'],
-  signs: ['look', 'look', 'look2', 'look3', 'lookUp', 'lookUp', 'photo', 'photo', 'film', 'selfie', 'stand2', 'waitShift', 'waitHands'],
-  shop: ['window', 'window', 'window', 'look2', 'stand3', 'foldArms', 'waitShift'], lean: ['wallLean'], shoe: ['stand', 'stand2', 'waitShift'], bag: ['stand3', 'waitWatch', 'look2'], lost: ['waitShift', 'stand3', 'look2'], found: ['look2', 'waitShift', 'stand'],
+  light: ['stand', 'stand2', 'stand3', 'stand4', 'waitShift', 'waitShift', 'waitWatch', 'waitLight', 'waitLight', 'waitLight', 'waitHands', 'look2', 'tapFoot', 'tapFoot', 'rub', 'foldArms', 'yawn', 'scratch', 'checkBag', 'phoneCall', 'patPockets', 'neckRoll', 'fixHair', 'fixCoat', 'stampCold', 'nodAlong', 'drink'],
+  signs: ['look', 'look', 'look2', 'look3', 'lookUp', 'lookUp', 'photo', 'photo', 'lowPhoto', 'film', 'selfie', 'stand2', 'waitShift', 'waitHands', 'readMap', 'drink'],
+  shop: ['window', 'window', 'window', 'look2', 'stand3', 'foldArms', 'waitShift', 'fixHair', 'fixCoat', 'eatSnack'], lean: ['wallLean'], shoe: ['stand', 'stand2', 'waitShift'], bag: ['stand3', 'waitWatch', 'look2'], lost: ['waitShift', 'stand3', 'look2'], found: ['look2', 'waitShift', 'stand'],
   tick: ['stand', 'stand2', 'waitShift'], greet: ['laugh', 'talkA', 'listen', 'talkC', 'stand2'], hail: ['hail', 'hail2', 'waitLight', 'tapFoot', 'waitWatch'], phone: ['phoneCall', 'phoneCall', 'phone'],
+  map: ['look2', 'look3', 'lookUp', 'scratch', 'waitShift'], snack: ['crumbs', 'crumbs', 'look2', 'stand2', 'waitShift'], drink: ['stand2', 'look2', 'waitShift', 'neckRoll'], limber: ['drink', 'neckRoll', 'stand2', 'stampCold'],
 };
+// Somebody with a cup or a stick has one hand less. They get a table of their own: what others do -> what they do instead, and as().at the end puts the right name on it.
+const HAT = Symbol('hat'), AS = Symbol('as'), WALKS = (m) => ['walk' + m, 'walk' + m + 'L', 'walk' + m + 'R', 'startWalk' + m, 'stopWalk' + m];
+const INSTEAD = {
+  Cup: { stand: 'cupStand', stand2: 'cupWarm', stand3: 'cupStand', stand4: 'cupSip', listen: 'cupWarm', waitShift: 'cupStand', waitHands: 'cupSip', waitLight: 'cupStand', window: 'cupSip', look: 'cupStand', look2: 'cupStand', talkA: 'cupTalk', talkB: 'cupTalk', talkC: 'cupTalk', talkD: 'cupTalk' },
+  Cane: { stand: 'caneStand', stand2: 'caneRest', stand3: 'caneStand', stand4: 'caneRest', listen: 'caneRest', waitShift: 'caneStand', waitHands: 'caneRest', waitLight: 'caneRest', window: 'caneRest', look: 'caneStand', look2: 'caneStand', talkA: 'caneTalk', talkB: 'caneTalk', talkC: 'caneTalk', talkD: 'caneTalk' },
+};
+const tables = new Map();
+/** How somebody goes about: their own table of clips, with a cup or a stick in it if they have one. h = 0..1, who carries a cup. */
+function manner(person, h) {
+  const P = PEOPLE[person], C = P.clips, tags = (LOOKS[person]?.tags || []).join(), mood = P.cane ? 'Cane' : h < .13 && !P.jog ? 'Cup' : '', key = person + mood; let V = tables.get(key); if (V) return V;
+  const M = INSTEAD[mood]; V = {}; if (M && Object.values(M).every((k) => k in C) && WALKS(mood).every((k) => k in C)) { for (const k in M) V[k] = C[M[k]]; for (const k of WALKS(mood)) V[k] = C[k]; V[AS] = M; V.mood = 'walk' + mood; } else { Object.assign(V, C); V.mood = null; }
+  Object.defineProperty(V, 'mood', { enumerable: false }); V[HAT] = /\bhat\b/.test(tags) && !/bobble|hard|peaked/.test(tags); tables.set(key, V); return V;
+}
+/** Things that go with what they wear. */
+function manners(person) { const t = (LOOKS[person]?.tags || []).join(), o = []; if (/glasses/.test(t) && !/sunglasses/.test(t)) o.push('fixGlasses', 'fixGlasses'); if (/headphones/.test(t)) o.push('groove', 'groove', 'groove', 'dance3'); if (/camera/.test(t)) o.push('photo', 'lowPhoto', 'lowPhoto'); if (PEOPLE[person].jog) o.push('limber', 'limber', 'neckRoll', 'drink'); if (/long .*hair|curl|ponytail|\bbob\b/.test(t)) o.push('fixHair'); return o; }
+/** The last word on a frame: the right clip for what they carry, and the thing itself. */
+function carry(w, C) { const M = C[AS], at = w.at; w.at = (t, out, cam) => { at(t, out, cam); if (M) { out.clip = M[out.clip] || out.clip; if (out.clip2) out.clip2 = M[out.clip2] || out.clip2; } w.holds = holding(out); }; return w; }
 const some = (C, names, last, rnd, or) => { const f = names.filter((k) => k === null || (k in C && k !== last)); return f.length ? f[Math.floor(rnd() * f.length)] : or ? some(C, or, last, rnd) : 'stand'; };
 /** One clip for d seconds from t on. v = tempo, p0 = where in the clip it begins. */
 const beat = (C, clip, t, d, v, p0 = 0) => ({ clip, t, d, len: C[clip].dur * v, once: !!C[clip].once, p0, fade: .45, yaw: 0, gx: 0, gy: 0, gz: 0, gk: 0 });
 
 /** Somebody alone: `span` seconds of things to do, never the same twice running. */
-function doing(C, kind, span, rnd) {
-  const list = [], pool = (FILL[kind] || FILL.light).filter((k) => k in C); let t = 0, last = null;
+function doing(C, kind, span, rnd, own = []) {
+  const list = [], pool = (kind === 'lean' ? FILL.lean : [...(FILL[kind] || FILL.light), ...own]).filter((k) => k in C); let t = 0, last = null;
   const add = (clip, d, v) => { list.push(beat(C, clip, t, d, v)); t += d; last = clip; };
   if (LEAD[kind]) { const k = some(C, LEAD[kind], null, rnd); if (k && k !== 'stand' && C[k].dur * .9 <= span) { const v = Math.min(.94 + rnd() * .14, span / C[k].dur); add(k, C[k].dur * v, v); } }
   while (span - t > .02) {
@@ -363,7 +384,7 @@ function doing(C, kind, span, rnd) {
   return list;
 }
 
-const SCENES = { talk: { say: 6, laugh: 1.1, hush: 1.4, point: .5, show: .5 }, signs: { hush: 4.5, point: 1, say: 2.2, laugh: .5, show: 1 }, shop: { hush: 3, point: 1.2, say: 2.2, laugh: .4 } };
+const SCENES = { talk: { say: 6, laugh: 1.1, hush: 1.4, point: .5, show: .5, tell: .55, map: .4, dance: .3 }, signs: { hush: 4.5, point: 1, say: 2.2, laugh: .5, show: 1, map: .7, dance: .35 }, shop: { hush: 3, point: 1.2, say: 2.2, laugh: .4, tell: .5 } };
 /**
  * People who belong together, for `span` seconds: one talks and the others listen, they laugh at the same thing, look where one of them points, go quiet, and somebody
  * else begins. spots: [{ x, z, yaw, lean }]. away: [{ m, t0, t1 }] = somebody is off for a while. Returns a list of beats for each.
@@ -381,7 +402,7 @@ function chat(Cs, spots, span, rnd, kind, away = [], see = null) {
     const here = []; for (let m = 0; m < n; m++) if (!away.some((a) => a.m === m && t >= a.t0 - .01 && t < a.t1 - .01)) here.push(m);
     let is = 'hush'; if (here.length > 1) { let sum = 0; for (const k in W) sum += W[k]; let q = rnd() * sum; for (const k in W) if ((q -= W[k]) <= 0) { is = k; break; } if (is === was && is !== 'say') is = is === 'hush' ? 'say' : 'hush'; }
     if (back >= 0 && here.length > 1) is = 'hello'; if (leaver >= 0 && lim < 3.4) is = here.length > 1 ? 'bye' : 'hush'; was = is;
-    let d = is === 'laugh' ? 3 + rnd() * 1.6 : is === 'hello' ? 2.4 : is === 'point' ? 3.4 + rnd() * 1.4 : is === 'show' ? 4 + rnd() * 2.5 : 4 + rnd() * 4.5, talk = null;
+    let d = is === 'laugh' ? 3 + rnd() * 1.6 : is === 'hello' ? 2.4 : is === 'point' ? 3.4 + rnd() * 1.4 : is === 'show' ? 4 + rnd() * 2.5 : is === 'map' ? 10.4 : is === 'tell' ? 5.4 : is === 'dance' ? 6 + rnd() * 5 : 4 + rnd() * 4.5, talk = null;
     if (is === 'say') { const can = here.filter((m) => m !== voice), v = rnd() < .22 && here.includes(voice) ? voice : can[Math.floor(rnd() * can.length)]; voice = v; talk = said[v] = some(Cs[v], TALK, said[v], rnd, ['waitHands', 'waitShift', 'look']); d = Math.max(3, Math.min(10, Cs[v][talk].dur * (.85 + rnd() * .25) * (rnd() < .25 ? 1.9 : 1))); }
     if (is === 'bye' || lim - d < 2.6) d = lim;
     const lead = here.includes(voice) ? voice : here[0], mark = is === 'point' ? see || sightFor(spots[here[0]].x, spots[here[0]].z, spots[here[0]].yaw, 1.5, rnd()) : null, first = here[Math.floor(rnd() * here.length)];
@@ -391,8 +412,11 @@ function chat(Cs, spots, span, rnd, kind, away = [], see = null) {
       else if (is === 'laugh') put(m, rnd() < .86 ? some(C, ['laugh'], null, rnd) : some(C, ['applaud', 'listen'], null, rnd), d, eye);
       else if (is === 'point' && mark) put(m, m === first ? some(C, ['pointSign'], null, rnd, ['point']) : some(C, SEE, p?.clip, rnd), d, -1, mark);
       else if (is === 'show') put(m, m === first ? some(C, ['selfie', 'photo'], p?.clip, rnd, ['film']) : some(C, ['laugh', 'waveHi', 'listen', 'stand2'], p?.clip, rnd), d, m === first ? eye : first);
-      else if (is === 'hello') put(m, rnd() < .6 || m === back ? some(C, ['waveHi'], null, rnd) : some(C, HEAR, null, rnd), d, m === back ? eye : back);
-      else if (is === 'bye') put(m, m === leaver || rnd() < .45 ? some(C, ['waveHi'], null, rnd) : some(C, HEAR, null, rnd), d, m === leaver ? eye : leaver);
+      else if (is === 'map') put(m, m === first ? some(C, ['readMap'], null, rnd) : some(C, ['nodAlong', 'listen', 'look2', 'stand3'], p?.clip, rnd), d, m === first ? -1 : first); // one unfolds it, the others wait to hear where they are
+      else if (is === 'tell') put(m, m === lead ? some(C, ['whisper'], null, rnd) : some(C, ['listen', 'nodAlong'], p?.clip, rnd), d, eye);
+      else if (is === 'dance') put(m, some(C, ['dance3', 'groove', 'groove', 'nodAlong', 'applaud'], p?.clip, rnd), d, eye); // music from somewhere
+      else if (is === 'hello') put(m, rnd() < .6 || m === back ? some(C, ['tipHat' in C && C[HAT] ? 'tipHat' : 'waveHi', 'waveHi', 'waveBig'], null, rnd) : some(C, HEAR, null, rnd), d, m === back ? eye : back);
+      else if (is === 'bye') put(m, m === leaver || rnd() < .45 ? some(C, [C[HAT] ? 'tipHat' : 'waveHi', 'waveHi', 'waveBig', 'blowKiss'], null, rnd) : some(C, HEAR, null, rnd), d, m === leaver ? eye : leaver);
       else { const k = some(C, kind === 'signs' ? FILL.signs : kind === 'shop' ? FILL.shop : FILL.light, p?.clip, rnd), up = see && rnd() < .7; put(m, k, d, !up && rnd() < .3 ? eye : -1, up ? see : null); }
     }
     t += d;
@@ -426,7 +450,7 @@ const F = { d: 0, pace: 1, busy: false };
 /** From standing to standing over d metres in T seconds. J of those metres are made in a short hurry right after setting off. */
 function stretch(C, mood, cruise, size, d, T, J = 0) {
   const Mood = mood[0].toUpperCase() + mood.slice(1), go = 'start' + Mood, halt = 'stop' + Mood, G = C[go], E = C[halt], K = G.pace; let a1 = G.dist * size, a2 = E.dist * size; const fit = Math.min(1, d * .8 / (a1 + a2)); a1 *= fit; a2 *= fit;
-  const V = (d - J + (K - 1) * (a1 + a2)) / T, T1 = K * a1 / V, T2 = K * a2 / V, run = d - a1 - a2, st = C[cruise].stride * size, quick = 'jog' in C ? 'jog' : 'run', q = (run - J + J * .3) / st, n = Math.max(0, Math.round(q - .5)), f = (n + .5) / Math.max(q, .05) / st;
+  const V = (d - J + (K - 1) * (a1 + a2)) / T, T1 = K * a1 / V, T2 = K * a2 / V, run = d - a1 - a2, st = C[cruise].stride * size, quick = 'jog' in C ? 'jog' : C[AS] ? cruise : 'run', q = (run - J + J * .3) / st, n = Math.max(0, Math.round(q - .5)), f = (n + .5) / Math.max(q, .05) / st;
   return { d, T, V, K, a1, a2, T1, T2, T3: T - T2, G, E, k1: a1 / G.dist, k2: a2 / E.dist, go, halt, mood, cruise, quick, J, xl: Math.max(3, J * 1.25), rb: f, rj: f * .3, w1: 0, w2: 0, p1: 0, p2: 0 };
 }
 /** Where the feet are u seconds after setting off: metres in F.d, clip and phase in out. Distance is the master, so every footfall is read off the metres covered. */
@@ -461,7 +485,7 @@ function occasion(S, lo, hi, rnd, used, party) {
     if (Math.abs(q.x) > 7.6 && Math.abs(q.x) < 12.6 && Math.abs(cos) > .93 && !STREETS.some((k) => Math.abs(k.z - q.z) < k.half + 5)) { const e = q.x < 0 ? -1 : 1, l = (e * -1) * (Math.abs(q.x) - (e < 0 ? 7.35 : 6.35)) / cos; add('hail', 1, { lat: l, face: e < 0 ? H + .5 : -H - .5, phi: Math.sign(l) * H, min: 9, max: 20 }); }
     for (const g of GROUPS) { if (g[3] === 'wall' || party) continue; const dx = g[0] - q.x, dz = g[1] - q.z, f = dx * sin + dz * cos, l = dx * cos - dz * sin; if (Math.abs(f) < 2 && Math.abs(l) > 1.9 && Math.abs(l) < 6) { const lat = Math.sign(l) * Math.max(0, Math.abs(l) - 1.8); add('greet', 3.5, { lat, face: Math.atan2(g[0] - q.x - cos * lat, g[1] - q.z + sin * lat), min: 6, max: 17, see: { x: g[0], y: CURB + 1.6, z: g[1] } }); break; } }
     if (party) add('talk', 3, { min: 6, max: 15, phi: 0, face: q.yaw + (rnd() - .5) * .6 }); else {
-      add('shoe', 1.1, { lat: -.45, min: 4.6, max: 7 }); add('phone', 1.1, { lat: -.5, face: q.yaw - .5, min: 7, max: 18 }); add('bag', .8, { lat: -.3, min: 4.4, max: 8 }); add('tick', .9, { min: 3.4, max: 6 }); if (s - lo > 13) add('back', .9, { far: 9 + rnd() * Math.min(5, s - lo - 12) });
+      add('shoe', 1.1, { lat: -.45, min: 4.6, max: 7 }); add('phone', 1.1, { lat: -.5, face: q.yaw - .5, min: 7, max: 18 }); add('bag', .8, { lat: -.3, min: 4.4, max: 8 }); add('tick', .9, { min: 3.4, max: 6 }); add('map', .8, { lat: -.4, min: 10.6, max: 17 }); add('snack', .8, { lat: -.45, min: 9.6, max: 19 }); add('drink', .5, { lat: -.3, min: 6, max: 10 }); if (s - lo > 13) add('back', .9, { far: 9 + rnd() * Math.min(5, s - lo - 12) });
     }
     let sum = 0; for (const k of can) sum += k.w; let r = rnd() * sum; for (const k of can) if ((r -= k.w) <= 0) { used[k.kind] = (used[k.kind] || 0) + 1; return k; } return can[can.length - 1];
   }
@@ -472,10 +496,10 @@ function occasion(S, lo, hi, rnd, used, party) {
  * One way to live through the plan. The stops at the lights stay where and when they are; between them there is time to spare (the wait at the next light gets
  * shorter) or to be won back (a quicker step afterwards). Returns [{ t, T, s0, s1, dir, J, lat0, lat1, W, rest }], each a stretch on foot and the stop after it.
  */
-function itinerary(S, plan, rel, rnd, used, party) {
-  const P = plan.m * CYCLE, legs = plan.legs, n = legs.length, out = [], lit = rel.length > 0, jog = 'jog' in PEOPLE.man.clips && 'jog' in PEOPLE.woman.clips;
+function itinerary(S, plan, rel, rnd, used, party, slow = false) {
+  const P = plan.m * CYCLE, legs = plan.legs, n = legs.length, out = [], lit = rel.length > 0, jog = !slow && 'jog' in PEOPLE.man.clips && 'jog' in PEOPLE.woman.clips; // nobody with a stick is made to run
   // At the lights a few set off a moment early, once the last cars are through; others dream on and have to hurry over.
-  const slip = legs.map((g, i) => { const q = rnd(), k = rnd(); if (!lit || !i) return 0; const idle = g.t - legs[i - 1].t - legs[i - 1].T; return q < .05 && idle > 5 ? -1.1 - k : q > .86 && g.d > 70 ? 3 + 3.2 * k : 0; });
+  const slip = legs.map((g, i) => { const q = rnd(), k = rnd(); if (!lit || !i) return 0; const idle = g.t - legs[i - 1].t - legs[i - 1].T; return slow ? 0 : q < .05 && idle > 5 ? -1.1 - k : q > .86 && g.d > 70 ? 3 + 3.2 * k : 0; });
   legs.forEach((g, i) => {
     const V = (g.d + EASE) / g.T, late = slip[i], end = i < n - 1 ? legs[i + 1].t + slip[i + 1] : P, s1 = g.s + g.d, spare = 4; let t = g.t + late, s = g.s, J = late > 0 ? V * late : 0, lat = 0, phi = 0, v = V, from = g.s + (J ? 45 : 16);
     for (const k of rel) if (k.s < s1 - 1 && k.s > g.s - 1) from = Math.max(from, k.s + k.need + 4); // any kerb they cross on the way has to be reached in time
@@ -483,7 +507,7 @@ function itinerary(S, plan, rel, rnd, used, party) {
     for (let e = 0; e < 3; e++) {
       if (rnd() > .88 - e * .2) break; const o = occasion(S, from, s1 - 16, rnd, used, party); if (!o) break; const T1 = (o.s - s - J + EASE) / v, db = s1 - o.s, Tb = (db + EASE) / v, b = o.kind === 'back', walkBack = b ? (o.far + EASE) / V : 0;
       const lo = b ? 6 + walkBack + o.far / V : o.min, top = jog && !party && db > 25 && db < 120 && rnd() < .28 ? 2.35 : V * 1.2, gain = Math.max(0, Tb - (db + EASE) / Math.max(v, top)), over = end - spare - t - T1 - Tb; let hold = b ? lo + rnd() * 2 : lo + rnd() * (o.max - lo);
-      if (over + gain < lo) continue; hold = Math.min(hold, over + gain); let nv = v; if (hold > over) { nv = Math.max(v, (db + EASE) / (Tb - (hold - over))); if (nv > V * 1.22 && nv < 2) nv = 2 + rnd() * .3; }
+      if (over + gain < lo) continue; hold = Math.min(hold, over + gain); let nv = v; if (hold > over) { nv = Math.max(v, (db + EASE) / (Tb - (hold - over))); if (nv > V * 1.22 && nv < 2 && !slow) nv = 2 + rnd() * .3; }
       if (b) { const a = 3.4; go(o.s, T1, -.2, 0, {}, a, 'lost'); go(o.s - o.far, walkBack, -.2, 0, {}, hold - a - walkBack - o.far / nv, 'found'); } else go(o.s, T1, o.lat, o.phi, { face: o.face, tuck: o.tuck, see: o.see }, hold, o.kind);
       v = nv; from = s + (b ? o.far : 0) + 26; if (nv > V * 1.3) break;
     }
@@ -512,7 +536,7 @@ const GLANCE = 8, TALKS = 5.5; // seconds: at most one glance in each, and how l
  * me = { side, deep, mate: { side, deep } of whoever they talk to or null, seed: of the party, first }.
  */
 function walker(person, S, days, hop, P, laps, from, seed, size, me, sway, mood) {
-  const { N, h, X, Y, Z, A } = S, C = PEOPLE[person].clips, { o1, o2 } = sway, busy = mood === 'walkPhone', nod = { x: 0, y: 0, z: 0 }, now = { s: 0, day: 0, leg: 0, lat: 0, yaw: 0, still: false };
+  const { N, h, X, Y, Z, A } = S, C = me.C, { o1, o2 } = sway, busy = mood === 'walkPhone', nod = { x: 0, y: 0, z: 0 }, now = { s: 0, day: 0, leg: 0, lat: 0, yaw: 0, still: false };
   const heading = (s) => read(S, A, s), has = (k) => (k in C ? k : null), glances = {}; for (const day of days) for (const g of day) glances[g.cruise] ||= [has(g.cruise + 'L'), has(g.cruise + 'R'), has(g.cruise + 'Up')];
   const w = { person, holds: null, home: null, party: me.mate !== null, day: now, loop: { D: S.D, period: P, X, Y, Z, A, h, N } };
   w.at = (t, out, cam) => {
@@ -522,7 +546,7 @@ function walker(person, S, days, hop, P, laps, from, seed, size, me, sway, mood)
     const s = g.s0 + dir * d, q = s <= 0 ? 0 : s / h; let k = Math.floor(q); if (k > N - 1) k = N - 1; if (k < 0) k = 0; const f = q - k, yaw = A[k] + (A[k + 1] - A[k]) * f; now.s = s; now.day = day; now.leg = lo;
     // Aside to whatever they stop for, and back into their strip.
     const a = clamp(d / g.R), b = clamp((d - g.d + g.R) / g.R), i0 = 1 - smooth(a), i1 = smooth(b), lat = g.lat0 * i0 + g.lat1 * i1, slope = (g.lat1 * 6 * b * (1 - b) - g.lat0 * 6 * a * (1 - a)) / g.R, phi = g.phi0 * i0 + g.phi1 * i1; beside(me, yaw, phi, lat); now.lat = lat; now.yaw = yaw; now.still = resting;
-    out.x = X[k] + (X[k + 1] - X[k]) * f + O.x; out.z = Z[k] + (Z[k + 1] - Z[k]) * f + O.z; out.y = Y[k] + (Y[k + 1] - Y[k]) * f; w.holds = null;
+    out.x = X[k] + (X[k + 1] - X[k]) * f + O.x; out.z = Z[k] + (Z[k + 1] - Z[k]) * f + O.z; out.y = Y[k] + (Y[k + 1] - Y[k]) * f;
     if (resting) {
       const v = u - g.T, x = smooth(v / r.in1), y = 1 - smooth((r.W - v) / r.out1), turned = r.still ? 0 : 1; out.yaw = r.y0 + ((r.face - r.y0) * x + (r.y1 - r.face) * y) * turned;
       if (v < r.t1) shuffle(out, g.mood, v / r.t1, Math.abs(r.face - r.y0)); else if (v > r.W - r.t2) shuffle(out, g.mood, (v - r.W + r.t2) / r.t2, Math.abs(r.y1 - r.face));
@@ -531,9 +555,9 @@ function walker(person, S, days, hop, P, laps, from, seed, size, me, sway, mood)
         play(out, g.list, v - r.t1, false, g.span); out.yaw += eyes.yaw * smooth((v - r.t1) / .6) * smooth((r.W - r.t2 - v) / .6); if (eyes.k > 0) gaze(out, nod, eyes.x, eyes.y, eyes.z, eyes.k); else if (r.see) gaze(out, nod, r.see.x, r.see.y, r.see.z, .85 * smooth((v - r.t1) / .8) * smooth((r.W - r.t2 - v) / .6));
       }
       if (r.tuck) { const k1 = smooth((v - r.t1) / .8) * smooth((r.W - r.t2 - v) / .8); out.x -= Math.sin(r.face) * r.tuck * k1; out.z -= Math.cos(r.face) * r.tuck * k1; out.pin = k1 > .5; }
-      if (PHONE_CLIPS.has(out.clip)) w.holds = 'phone'; notice(out, nod, cam, t, seed); return;
+      notice(out, nod, cam, t, seed); return;
     }
-    out.yaw = yaw + (dir < 0 ? PI - Math.atan(slope) : Math.atan(slope)); if (PHONE_CLIPS.has(out.clip)) w.holds = 'phone';
+    out.yaw = yaw + (dir < 0 ? PI - Math.atan(slope) : Math.atan(slope));
     // A little aside and back, turning into it; nothing near the stops.
     const e = smooth(d / 4) * smooth((g.d - d) / 4), drift = e * (.085 * Math.sin(s * .21 + o1) + .05 * Math.sin(s * .47 + o2)), pace = F.pace;
     out.x += Math.cos(yaw) * drift; out.z -= Math.sin(yaw) * drift; out.yaw += e * dir * (.018 * Math.cos(s * .21 + o1) + .0235 * Math.cos(s * .47 + o2));
@@ -557,7 +581,7 @@ function walker(person, S, days, hop, P, laps, from, seed, size, me, sway, mood)
     }
     mix *= edge; if (mix > .002 && out.clip2) { out.phase2 = out.phase; out.mix = mix; } else out.clip2 = null; notice(out, nod, cam, t, seed);
   };
-  return w;
+  return carry(w, C);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -575,34 +599,34 @@ function errand(home, own, sets, rnd) {
   const line = (x, z) => { const L = Math.hypot(x - home.x, z - home.z), n = Math.ceil(L / .5); for (let i = 1; i <= n; i++) { const X = home.x + (x - home.x) * i / n, Z = home.z + (z - home.z) * i / n; if (i / n * L > .8 && !open(X, Z)) return false; if (i / n * L > .9) for (const g of sets) for (const p of g.spots) if (p !== home && Math.hypot(p.x - X, p.z - Z) < (i === n ? .62 : .5)) return false; } return true; };
   const others = sets.filter((g) => g !== own && g.face !== 'wall' && Math.hypot(g.x - home.x, g.z - home.z) < 11); // friends first
   for (const g of others) if (rnd() < .7) for (let i = 0; i < 8; i++) { const a = Math.atan2(home.x - g.x, home.z - g.z) + (rnd() - .5) * 2, R = g.R + .3 + rnd() * .15, x = g.x + Math.sin(a) * R, z = g.z + Math.cos(a) * R; if (Math.hypot(x - home.x, z - home.z) > 3.4 && line(x, z)) return { x, z, yaw: Math.atan2(g.x - x, g.z - z), kind: 'greet', see: { x: g.x, y: CURB + 1.58, z: g.z } }; }
-  for (let i = 0; i < 14; i++) { const a = rnd() * TAU, R = 3.6 + rnd() * 3.6, x = home.x + Math.sin(a) * R, z = home.z + Math.cos(a) * R; if (!line(x, z)) continue; const see = sightFor(x, z, a, 1.8, rnd()); return { x, z, yaw: see ? Math.atan2(see.x - x, see.z - z) : a, kind: see ? 'signs' : rnd() < .5 ? 'phone' : 'bag', see }; }
+  for (let i = 0; i < 14; i++) { const a = rnd() * TAU, R = 3.6 + rnd() * 3.6, x = home.x + Math.sin(a) * R, z = home.z + Math.cos(a) * R; if (!line(x, z)) continue; const see = sightFor(x, z, a, 1.8, rnd()); return { x, z, yaw: see ? Math.atan2(see.x - x, see.z - z) : a, kind: see ? 'signs' : ['phone', 'phone', 'bag', 'map', 'snack', 'drink'][Math.floor(rnd() * 6)], see }; }
   return null;
 }
 const spin = (a) => (Math.abs(a) < .1 ? .3 : .45 + .33 * Math.abs(a));
 /** There and back again, with every turn in between. */
-function trip(C, mood, size, home, to, t0, room, rnd) {
+function trip(C, mood, size, home, to, t0, room, rnd, own) {
   const L = Math.hypot(to.x - home.x, to.z - home.z), way = Math.atan2(to.x - home.x, to.z - home.z), V = 1.05 + rnd() * .3, T = (L + EASE) / V, there = wrap(to.yaw - way), back = way + PI, a = spin(PI), stay = Math.min(room - 2 * T - 4 * a - 1, 9 + rnd() * 34); if (stay < 5) return null;
   const y1 = way + there, y2 = y1 + wrap(back - y1), y3 = y2 + wrap(home.yaw - y2), go = stretch(C, mood, mood, size, L, T), b = spin(y1 - way), c = spin(y2 - y1), d = spin(y3 - y2), t1 = t0 + a + T + b + stay + c + T + d;
-  return { t0, t1, home, to, way, y1, y2, y3, go, a, b, c, d, stay, list: doing(C, to.kind, stay, rnd), mood, y0: home.yaw };
+  return { t0, t1, home, to, way, y1, y2, y3, go, a, b, c, d, stay, list: doing(C, to.kind, stay, rnd, own), mood, y0: home.yaw };
 }
 /** One of a group: at home, or off for a while. */
-function stander(person, home, list, trips, size, seed) {
+function stander(person, C, home, list, trips, size, seed) {
   const nod = { x: 0, y: 0, z: 0 }, y = groundY(home.x, home.z), w = { person, holds: null, home: [home.x, home.z], group: seed };
   const walked = (g, v, x0, z0, yaw, out) => { foot(g, v, out); out.x = x0 + Math.sin(yaw) * F.d; out.z = z0 + Math.cos(yaw) * F.d; out.yaw = yaw; };
   w.at = (t, out, cam) => {
-    const u = ((t % ROUND) + ROUND) % ROUND; tidy(out); out.s = size; out.x = home.x; out.z = home.z; out.y = y; w.holds = null;
+    const u = ((t % ROUND) + ROUND) % ROUND; tidy(out); out.s = size; out.x = home.x; out.z = home.z; out.y = y;
     for (const q of trips) if (u >= q.t0 && u < q.t1) {
       let v = u - q.t0; const A = q.to, T = q.go.T;
       if (v < q.a) { const s = smooth(v / q.a), e = wrap(q.way - q.y0); if (v < .4) { play(out, list, u, true, ROUND); out.mix = 1 - smooth(v / .4); } else shuffle(out, q.mood, (v - .4) / Math.max(.05, q.a - .4), Math.abs(e)); out.yaw = q.y0 + e * s; return; } v -= q.a;
       if (v < T) { walked(q.go, v, home.x, home.z, q.way, out); notice(out, nod, cam, t, seed); return; } v -= T; out.x = A.x; out.z = A.z;
       if (v < q.b) { shuffle(out, q.mood, v / q.b, Math.abs(q.y1 - q.way)); out.yaw = q.way + (q.y1 - q.way) * smooth(v / q.b); return; } v -= q.b;
-      if (v < q.stay) { play(out, q.list, v, false, q.stay); out.yaw = q.y1; if (A.see) gaze(out, nod, A.see.x, A.see.y, A.see.z, .85 * smooth(v / .8) * smooth((q.stay - v) / .6)); if (PHONE_CLIPS.has(out.clip)) w.holds = 'phone'; notice(out, nod, cam, t, seed); return; } v -= q.stay;
+      if (v < q.stay) { play(out, q.list, v, false, q.stay); out.yaw = q.y1; if (A.see) gaze(out, nod, A.see.x, A.see.y, A.see.z, .85 * smooth(v / .8) * smooth((q.stay - v) / .6)); notice(out, nod, cam, t, seed); return; } v -= q.stay;
       if (v < q.c) { shuffle(out, q.mood, v / q.c, Math.abs(q.y2 - q.y1)); out.yaw = q.y1 + (q.y2 - q.y1) * smooth(v / q.c); return; } v -= q.c;
       if (v < T) { walked(q.go, v, A.x, A.z, q.y2, out); return; } v -= T; out.x = home.x; out.z = home.z; shuffle(out, q.mood, v / q.d, Math.abs(q.y3 - q.y2)); out.yaw = q.y2 + (q.y3 - q.y2) * smooth(v / q.d); return;
     }
-    play(out, list, u, true, ROUND); out.yaw = home.yaw + eyes.yaw; if (home.lean) out.pin = true; if (eyes.k > 0) gaze(out, nod, eyes.x, eyes.y, eyes.z, eyes.k); if (PHONE_CLIPS.has(out.clip)) w.holds = 'phone'; notice(out, nod, cam, t, seed);
+    play(out, list, u, true, ROUND); out.yaw = home.yaw + eyes.yaw; if (home.lean) out.pin = true; if (eyes.k > 0) gaze(out, nod, eyes.x, eyes.y, eyes.z, eyes.k); notice(out, nod, cam, t, seed);
   };
-  return w;
+  return carry(w, C);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -618,45 +642,50 @@ const routes = () => [
   [side(45, EAST, 100), 1, 0], [side(46, EAST, 100), 0, 1], [side(44, BE, 100), 1, 0], [side(43, BE, 100), 0, 1],
 ];
 
+/** Where people go running: blocks with no crossing in them. */
+const RUNS = () => [[block(EAST, BE, 87, 153), false], [block(MIDS, BE, 87, 153), true], [block(EAST, MIDS, 167, 228), true], [block(BW, WEST, -153, -87), false]];
+
 const MOODS = ['walk', 'walkEasy', 'walkBrisk', 'walkHeavy', 'walkProud', 'walkPockets', 'walkPhone', 'walkLight', 'walkCold'];
 
 /** Outfits dealt like cards: every look of a person comes round once before any returns, and never close behind itself. Has its own dice, so the routes stay as they are. */
 function wardrobe(seed) {
   const pick = rng(seed), all = (base) => Object.keys(LOOKS).filter((k) => k.split('#')[0] === base && PEOPLE[k] && !LOOKS[k].rare), piles = {};
-  return (base) => {
+  /** how: 'jog' = somebody dressed for it; 'quick' = anybody but those with a stick. */
+  return (base, how = '') => {
     const p = piles[base] ||= { cards: all(base), next: [], last: [] }; if (!p.cards.length) return base;
     if (!p.next.length) { // shuffle; the last ones worn go to the bottom
       const c = p.cards.slice(); for (let i = c.length - 1; i > 0; i--) { const j = Math.floor(pick() * (i + 1)); [c[i], c[j]] = [c[j], c[i]]; }
       p.next = [...c.filter((k) => p.last.includes(k)), ...c.filter((k) => !p.last.includes(k))];
     }
-    const kind = p.next.pop(); p.last.push(kind); if (p.last.length > 4) p.last.shift(); return kind;
+    let i = p.next.length - 1; if (how === 'jog') { const j = all(base).filter((k) => PEOPLE[k].jog); if (j.length) return j[Math.floor(pick() * j.length)]; } else if (how === 'quick' && PEOPLE[p.next[i]].cane && i) i--;
+    const kind = p.next.splice(i, 1)[0]; p.last.push(kind); if (p.last.length > 4) p.last.shift(); return kind;
   };
 }
 
 /** One, two or three people who walk a loop together. k = how many light cycles they are ahead of the plan. */
-function party(S, plan, rel, k, n, deal, moodFor, id, rnd) {
+function party(S, plan, rel, k, n, deal, moodFor, id, rnd, run = false) {
   const P = plan.m * CYCLE, laps = DAY / plan.m, from = plan.start - k * CYCLE, used = {}, seed = id * 8 + 11, hop = chance(seed, 3) < .5 ? 1 : 2, sway = { o1: rnd() * TAU, o2: rnd() * TAU, w1: TAU / (11 + rnd() * 6), w2: TAU / (5.5 + rnd() * 2), p1: rnd() * TAU, p2: rnd() * TAU };
-  const who = Array.from({ length: n }, () => deal(rnd() < .5 ? 'man' : 'woman')), Cs = who.map((p) => PEOPLE[p].clips), moods = who.map((p) => moodFor(p, plan.V)), sizes = who.map((p) => (PEOPLE[p].size || 1) + (rnd() - .5) * .024), tired = who.map(() => n === 1 && plan.V < 1.32 && rnd() < .1),
-    habit = who.map((p, i) => { const C = Cs[i], bag = /backpack/.test((LOOKS[p]?.tags || []).join()), k = rnd(); if (/Phone/.test(moods[i])) return moods[i]; const w = tired[i] ? 'walkTired' : bag ? (k < .45 ? 'walkStrap' : '') : n === 1 && plan.V < 1.32 && k < .14 ? 'walkHandsBehind' : ''; return w in C ? w : moods[i]; }); // how they go once they are under way: worn out, a thumb behind the strap, hands on the back
+  const who = Array.from({ length: n }, () => deal(rnd() < .5 ? 'man' : 'woman', run ? 'jog' : plan.V > 1.28 ? 'quick' : '')), Cs = who.map((p, i) => manner(p, chance(seed + i, 41))), extra = who.map(manners), slow = who.some((p) => PEOPLE[p].cane), moods = who.map((p, i) => Cs[i].mood || moodFor(p, plan.V)), sizes = who.map((p) => (PEOPLE[p].size || 1) + (rnd() - .5) * .024), tired = who.map(() => n === 1 && plan.V < 1.32 && rnd() < .1),
+    habit = who.map((p, i) => { const C = Cs[i], tags = (LOOKS[p]?.tags || []).join(), k = rnd(); if (/Phone|Cup|Cane/.test(moods[i])) return moods[i]; if (run) return 'jog'; const w = tired[i] ? 'walkTired' : /backpack/.test(tags) ? (k < .45 ? 'walkStrap' : '') : /headphones/.test(tags) && n === 1 ? 'walkBop' : n > 1 ? '' : plan.V < 1.32 && k < .14 ? 'walkHandsBehind' : k < .22 ? 'walkArms' : k < .32 ? 'walkStrut' : ''; return w in C ? w : moods[i]; }); // how they go once they are under way: worn out, a thumb behind the strap, hands on the back
   const seats = n === 1 ? [{ side: 0, deep: 0, mate: null, seed, first: true }] : [{ side: 0, deep: 0, mate: { side: .68, deep: 0 }, seed, first: true }, { side: .68, deep: 0, mate: { side: 0, deep: 0 }, seed, first: false }, { side: .34, deep: -.86, mate: { side: 0, deep: 0 }, seed: seed + 3, first: false }].slice(0, n);
   const hails = [], own = who.map(() => []);
   for (let d = 0; d < 3; d++) {
-    const day = itinerary(S, plan, rel, rnd, used, n > 1), mine = who.map(() => []);
+    const day = itinerary(S, plan, rel, rnd, used, n > 1, slow), mine = who.map(() => []);
     for (const g of day) {
       const r = g.rest, span = g.W - r.t1 - r.t2, L = Math.abs(g.s1 - g.s0), v = (L - g.J + EASE) / g.T; let lists = null;
       if (span > 2.2) {
-        if (n === 1) lists = [doing(Cs[0], r.kind, span, rnd)]; else if (r.kind === 'hail') lists = Cs.map((C, i) => doing(C, i ? 'light' : 'hail', span, rnd));
+        if (n === 1) lists = [doing(Cs[0], run && r.kind !== 'signs' ? 'limber' : r.kind, span, rnd, extra[0])]; else if (r.kind === 'hail') lists = Cs.map((C, i) => doing(C, i ? 'light' : 'hail', span, rnd));
         else { const yaw = read(S, S.A, g.s1), x = read(S, S.X, g.s1), z = read(S, S.Z, g.s1), spots = seats.map((me) => { const o = beside(me, yaw, g.phi1, g.lat1); return { x: x + o.x, z: z + o.z, yaw: r.face }; }); lists = chat(Cs, spots, span, rnd, r.kind === 'signs' ? 'signs' : r.kind === 'shop' ? 'shop' : 'talk', [], r.see); }
       }
-      if (r.kind === 'hail') { const a = g.t + g.T + r.t1, x = read(S, S.X, g.s1), z = read(S, S.Z, g.s1), o = beside(seats[0], read(S, S.A, g.s1), g.phi1, g.lat1); hails.push({ x: x + o.x, z: z + o.z, side: x < 0 ? -1 : 1, up(t) { const u = t - from, lap = Math.floor(u / P), v = u - lap * P; return v >= a && v < a + span && (((lap % laps) + laps) % laps * hop) % 3 === d; } }); }
+      if (r.kind === 'hail' && 'hail' in Cs[0]) { const a = g.t + g.T + r.t1, x = read(S, S.X, g.s1), z = read(S, S.Z, g.s1), o = beside(seats[0], read(S, S.A, g.s1), g.phi1, g.lat1); hails.push({ x: x + o.x, z: z + o.z, side: x < 0 ? -1 : 1, up(t) { const u = t - from, lap = Math.floor(u / P), v = u - lap * P; return v >= a && v < a + span && (((lap % laps) + laps) % laps * hop) % 3 === d; } }); }
       who.forEach((_, i) => {
-        const C = Cs[i], cruise = v > 1.95 && 'jog' in C ? 'jog' : v > plan.V * 1.09 ? ('hurryLate' in C && rnd() < .6 ? 'hurryLate' : 'walkBrisk') : habit[i];
+        const C = Cs[i], cruise = C[AS] ? habit[i] : v > 1.95 && 'jog' in C ? 'jog' : v > plan.V * 1.09 ? ('hurryLate' in C && !run && rnd() < .6 ? 'hurryLate' : 'walkBrisk') : habit[i];
         const w = stretch(C, moods[i], cruise, sizes[i], L, g.T, g.J); Object.assign(w, { t: g.t, s0: g.s0, dir: g.dir, lat0: g.lat0, lat1: g.lat1, phi0: g.phi0, phi1: g.phi1, W: g.W, rest: r, span: Math.max(.01, span), list: lists ? lists[i] : [], R: Math.max(.5, Math.min(Math.max(9, 2.4 * Math.max(Math.abs(g.lat0), Math.abs(g.lat1))), L * .45)), w1: sway.w1, w2: sway.w2, p1: sway.p1, p2: sway.p2 }); mine[i].push(w);
       });
     }
     mine.forEach((legs, i) => own[i].push(legs));
   }
-  return { list: who.map((p, i) => walker(p, S, own[i], hop, P, laps, from, seed + i, sizes[i], seats[i], sway, moods[i])), hails };
+  return { list: who.map((p, i) => walker(p, S, own[i], hop, P, laps, from, seed + i, sizes[i], { ...seats[i], C: Cs[i] }, sway, moods[i])), hails };
 }
 
 export function buildWalkers({ low = false } = {}) {
@@ -684,6 +713,11 @@ export function buildWalkers({ low = false } = {}) {
     const S = sample(path, s0);
     for (let k = 0; k < plan.m; k++) { const q = rnd(), n = f > .62 && q < .06 ? 3 : f > .5 && q < .34 ? 2 : 1; units.push(party(S, plan, rel, k, n, deal, moodFor, id, rnd)); id += n; }
   }
+  // Out for a run: round one block, on the open side of the pavement, never over a street.
+  for (const [verts, back] of RUNS()) {
+    const path = trace(verts, .985, .1, back), s0 = path.D * .13, plan = path.stops.length ? null : timeStroll(path.D, 2.55, rnd() * CYCLE, 2.2, 3.0); if (!plan) continue;
+    units.push(party(sample(path, s0), plan, [], Math.floor(rnd() * plan.m), 1, deal, moodFor, id++, rnd, true));
+  }
 
   // The groups: first everybody's place, then who goes where, then what they do together.
   const lean = 'wallLean' in PEOPLE.man.clips && 'wallLean' in PEOPLE.woman.clips, sets = GROUPS.map(([cx, cz, n, face]) => {
@@ -702,13 +736,13 @@ export function buildWalkers({ low = false } = {}) {
     return { x: cx, z: cz, R, face, spots, see: Array.isArray(face) ? { x: face[0], y: 24, z: face[1] } : null };
   });
   const still = sets.map((g, gi) => {
-    const n = g.spots.length, who = g.spots.map(() => deal(rnd() < .5 ? 'man' : 'woman')), Cs = who.map((p) => PEOPLE[p].clips), sizes = who.map((p) => (PEOPLE[p].size || 1) + (rnd() - .5) * .024), moods = who.map((p) => moodFor(p, 1.2)), trips = who.map(() => []), away = []; let last = -1;
+    const n = g.spots.length, who = g.spots.map(() => deal(rnd() < .5 ? 'man' : 'woman')), Cs = who.map((p, m) => manner(p, g.spots[m].lean ? 1 : chance(6000 + gi * 8 + m, 41) * .7)), extra = who.map(manners), sizes = who.map((p) => (PEOPLE[p].size || 1) + (rnd() - .5) * .024), moods = who.map((p, m) => Cs[m].mood || moodFor(p, 1.2)), trips = who.map(() => []), away = []; let last = -1;
     for (const [a, b] of HOURS) {
       if (rnd() > .78) continue; let t = a + rnd() * 30;
-      for (let go = 0; go < 3 && b - t > 42; go++) { const can = g.spots.map((_, m) => m).filter((m) => !g.spots[m].lean && (n === 1 || m !== last)); if (!can.length) break; const m = can[Math.floor(rnd() * can.length)], to = errand(g.spots[m], g, sets, rnd), q = to && trip(Cs[m], moods[m], sizes[m], g.spots[m], to, t, b - t, rnd); if (!q) { t += 6; continue; } trips[m].push(q); away.push({ m, t0: q.t0, t1: q.t1 }); last = m; t = q.t1 + 14 + rnd() * 30; }
+      for (let go = 0; go < 3 && b - t > 42; go++) { const can = g.spots.map((_, m) => m).filter((m) => !g.spots[m].lean && (n === 1 || m !== last)); if (!can.length) break; const m = can[Math.floor(rnd() * can.length)], to = errand(g.spots[m], g, sets, rnd), q = to && trip(Cs[m], moods[m], sizes[m], g.spots[m], to, t, b - t, rnd, extra[m]); if (!q) { t += 6; continue; } trips[m].push(q); away.push({ m, t0: q.t0, t1: q.t1 }); last = m; t = q.t1 + 14 + rnd() * 30; }
     }
     const lists = chat(Cs, g.spots, ROUND, rnd, g.see ? 'signs' : 'talk', away, g.see);
-    return { list: who.map((p, m) => { for (const q of trips[m]) { let e = lists[m][0]; for (const k of lists[m]) if (k.t <= q.t0 - .02) e = k; q.y0 = g.spots[m].yaw + e.yaw; } return stander(p, g.spots[m], lists[m], trips[m], sizes[m], 6000 + gi * 8 + m); }), hails: [] };
+    return { list: who.map((p, m) => { for (const q of trips[m]) { let e = lists[m][0]; for (const k of lists[m]) if (k.t <= q.t0 - .02) e = k; q.y0 = g.spots[m].yaw + e.yaw; } return stander(p, Cs[m], g.spots[m], lists[m], trips[m], sizes[m], 6000 + gi * 8 + m); }), hails: [] };
   });
 
   // Thin evenly down to the head count this machine should carry; who belongs together stays together.

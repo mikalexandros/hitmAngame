@@ -40,7 +40,7 @@ export function touch(ax, az, aw, al, ah, bx, bz, bw, bl, bh) {
 }
 
 // ───────────────────────── who is in it ─────────────────────────
-const FOLK = ['man', 'man#1', 'man#2', 'man#3', 'man#4', 'man#7', 'man#9', 'man#10', 'man#12', 'man#13', 'man#14', 'man#15', 'woman', 'woman#1', 'woman#2', 'woman#3', 'woman#4', 'woman#5', 'woman#6', 'woman#7', 'woman#10', 'woman#11', 'woman#12', 'woman#13'];
+const FOLK = ['man', 'man#1', 'man#2', 'man#3', 'man#4', 'man#7', 'man#9', 'man#10', 'man#12', 'man#13', 'man#14', 'man#15', 'man#22', 'man#26', 'man#27', 'man#28', 'man#29', 'woman', 'woman#1', 'woman#2', 'woman#3', 'woman#4', 'woman#5', 'woman#6', 'woman#7', 'woman#10', 'woman#11', 'woman#12', 'woman#13', 'woman#14', 'woman#23', 'woman#25'];
 export const someone = (h) => FOLK[Math.min(FOLK.length - 1, Math.floor(h * FOLK.length))];
 const platoons = new Map();
 /** Platoon p: its cars in the order lane by lane, front to back, and the characters at the wheel. It never changes. */

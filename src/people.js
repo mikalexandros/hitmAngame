@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { PAL } from './style.js';
 import { Builder, ring, mix } from './kit.js';
 import { buildHand, HAND, features, face as faceOf, faceRows, browLine } from './anatomy.js';
+import { moves } from './moves.js';
+import { wear } from './wear.js';
 
 // ───────────────────────── small maths ─────────────────────────
 const PI = Math.PI, TAU = PI * 2, HALF = PI / 2;
@@ -297,7 +299,7 @@ const FRINGE = NAPE.map(([d, v]) => [d, d < .8 ? v - .010 : v]), CROWNLESS = [[0
 /** style: part, quiff (brushed up and back), fringe (combed forward), bob, crop (close to the scalp, also under hats), curls, cloud (big curls), bun, topknot, pony, thin (only round the sides), bald. */
 function hairdo(b, H, lod, style, col, alt, hatted) {
   const n = lod ? 10 : 24, soft = lod ? [0, .4, .8, 1] : [0, .14, .34, .58, .84, 1];
-  if (style === 'bald') return;
+  if (style === 'bald') return; if (WEAR.hair[style]) { WEAR.hair[style](b, H, lod, col, alt, hatted); return; }
   if (style === 'bob') { womanHair(b, H, lod, col, hatted); return; }
   if (style === 'part' && !hatted) { manHair(b, H, lod, col, alt); return; }
   b.paint(col);
@@ -336,6 +338,7 @@ function peak(b, form, edge, length, drop, lod) {
 const BAND = curve([[0, .170], [.7, .162], [1.4, .143], [2.2, .108], [PI, .094]]), CROWN = curve([[0, .177], [.8, .167], [1.4, .148], [2.2, .121], [PI, .112]]);
 /** type: beanie, cap, flat, beret, police. lift = room for the hair beneath. */
 function hat(b, H, lod, type, col, trim, lift = 0) {
+  if (WEAR.hats[type]) { WEAR.hats[type](b, H, lod, col, trim, lift, () => hat(b, H, lod, 'beanie', col, trim, lift)); return; }
   const n = lod ? 10 : 24, f = H.form, g = lift;
   if (type === 'beanie') {
     b.paint(col); worn(b, f, BAND, lod ? [[.05, .010 + g], [.45, .017 + g], [.85, .017 + g], [1, .018 + g]] : [[.05, .010 + g], [.22, .0145 + g], [.42, .017 + g], [.62, .0175 + g], [.82, .0175 + g], [.94, .018 + g], [1, .019 + g]], n);
@@ -394,12 +397,12 @@ function headphones(b, H, lod, col, pad) {
 function headgear(b, H, lod, L) {
   if (L.beard) beard(b, H, lod, L.beard, L.beardCol ?? mix(L.hair, PAL.umber, .12)); if (L.moustache) moustache(b, H, lod, L.beardCol ?? L.hair);
   if (L.glasses) glasses(b, H, lod, L.glasses === 'dark', L.frames ?? PAL.ink);
-  if (L.hat) hat(b, H, lod, L.hat, L.hatCol, L.hatTrim ?? L.hatCol, L.hairStyle === 'bob' ? .009 : 0);
+  if (L.hat) hat(b, H, lod, L.hat, L.hatCol, L.hatTrim ?? L.hatCol, L.hairStyle === 'bob' || L.hairStyle === 'long' || L.hairStyle === 'locs' ? .009 : 0);
   if (L.phones) headphones(b, H, lod, L.phones, PAL.soot);
 }
 
 const IRIS = [mix(PAL.umber, PAL.rust, .30), mix(PAL.umber, PAL.ink, .25), mix(PAL.umber, PAL.ochre, .38), mix(PAL.bottle, PAL.slate, .25), mix(PAL.slate, PAL.glassBlue, .40)];
-const LOOSE_HAIR = new Set(['bob']), heads = new WeakMap();
+const LOOSE_HAIR = new Set(['bob', 'long', 'locs']), heads = new WeakMap();
 /**
  * The head of one look. look.face = { base: a name from FACES, seed, age 0..1, jaw (wider +), long (longer +), F, eye, brow, ears { s, out }, stubble, lip (colour), iris, browCol }.
  * Whatever is not said comes from the seed, and a look without a seed gets one from its colours: no two people share a face.
@@ -449,14 +452,20 @@ function tailored(D, L, lod) {
   });
   let near = [hem + .003, ...(cinch ? [hem + .028] : []), ...D.coatRows[0].filter((y) => y > hem + (cinch ? .040 : .03))];
   if (puff) { near = [hem + .003]; for (let y = hem; y < high; y += pitch) { if (y > hem) near.push(y); near.push(y + pitch * .28, y + pitch * .72); } const last = near[near.length - 1]; near.push(...D.coatRows[0].filter((y) => y > last + .015)); }
-  return { ...D, hem, coat: coatForm(K, { ...H, hem, fold: H.fold * size, swing: H.swing * size, pleat: L.cut === 'zip' ? 0 : H.pleat }, puff), coatRows: [near, [hem + .002, ...D.coatRows[1].filter((y) => y > hem + .05)]] };
+  return { ...D, hem, coat: coatForm(K, { ...H, hem, fold: H.fold * size, swing: H.swing * size, pleat: L.cut ? 0 : H.pleat }, puff), coatRows: [near, [hem + .002, ...D.coatRows[1].filter((y) => y > hem + .05)]] };
 }
 
 /** Coat body in one piece: up the lining, round the hem edge, then outside to the neck. A dark disc high inside stops you seeing through it from below. */
-function coatBody(b, D, lod, cloth, lining) {
+/** look.waist + look.skirt = below that height another colour: a skirt or a long shirt under something short. look.stripes = [colour, height of one stripe]. */
+function coatBody(b, D, lod, cloth, lining, L = {}) {
+  if ((L.skirt != null && L.waist != null) || (L.stripes && !lod)) {
+    const e = .0004, cuts = L.waist != null ? [L.waist] : [], [tone, high] = L.stripes || []; let rows = D.coatRows[lod].slice(); if (tone != null && !lod) for (let y = L.waist ?? D.hem + .046; y < D.top - .05; y += high) cuts.push(y);
+    for (const y of new Set(cuts)) rows = rows.filter((v) => Math.abs(v - y) > .010).concat(y - e, y + e); D = { ...D, coatRows: Object.assign([], D.coatRows, { [lod]: rows.sort((p, q) => p - q) }) };
+  }
+  const tint = (y) => (L.waist != null && L.skirt != null && y < L.waist ? L.skirt : L.stripes && !lod && y > (L.waist ?? D.hem + .046) && Math.floor((y - (L.waist ?? D.hem + .046)) / L.stripes[1]) % 2 ? L.stripes[0] : null);
   const n = lod ? 14 : 28, row = (y, q) => Array.from({ length: n }, (_, j) => { const a = j / n * TAU, p = D.coat(a, y); return [p[0] - Math.cos(a) * q, p[1], p[2] - Math.sin(a) * q]; });
-  const h = D.hem, in_ = lod ? [[h + .16, .016], [h, .008]] : [[h + .30, .018], [h + .15, .017], [h + .03, .010], [h, .007], [h + .0005, .0015]];
-  b.paint(cloth).loft([...in_.map(([y, q]) => row(y, q)), ...D.coatRows[lod].map((y) => row(y, 0))], { capStart: false, colorAt: (i) => (i < in_.length - (lod ? 1 : 2) ? lining : null) });
+  const h = D.hem, in_ = lod ? [[h + .16, .016], [h, .008]] : [[h + .30, .018], ...D.coatRows[0].filter((y) => y > h + .02 && y < h + .28).sort((p, q) => q - p).map((y) => [y, lerp(.012, .017, (y - h) / .28)]), [h, .008], [h + .0005, .0015]]; // the lining bends exactly where the cloth does
+  b.paint(cloth).loft([...in_.map(([y, q]) => row(y, q)), ...D.coatRows[lod].map((y) => row(y, 0))], { capStart: false, colorAt: (i) => (i < in_.length - (lod ? 1 : 2) ? lining : tint(i < in_.length ? h : D.coatRows[lod][i - in_.length])) });
   const V = row(...in_[0]), T = V.map((_, j) => [n, j, (j + 1) % n]); V.push([0, V[0][1], -.004]);
   b.paint(mix(lining, PAL.ink, .6)); emit(b, V, T);
 }
@@ -609,7 +618,7 @@ function camera(b, D, lod) {
   b.at({ y, z: z + .046, rx: HALF }, () => { b.lathe([[.031, 0], [.032, .008], [.029, .030], [.031, .034], [.031, .048], [.026, .050]], lod ? 8 : 18); if (!lod) b.paint(PAL.glassDark, { gloss: .8 }).lathe([[.025, .046], [.018, .0525], [.004, .055]], 14); });
 }
 function carried(b, D, L, lod, front) {
-  if (L.scarf != null) scarf(b, D, front, L.scarf, lod, { tight: L.cut !== 'zip', tail: L.cut === 'zip' });
+  if (L.scarf != null) scarf(b, D, front, L.scarf, lod, { tight: !L.cut, tail: !!L.cut }); WEAR.extras(b, D, L, lod, front);
   if (L.pack != null) rucksack(b, D, lod, L.pack, mix(L.pack, PAL.ink, .45)); if (L.satchel != null) satchel(b, D, lod, L.satchel, PAL.steel);
   if (L.handbag != null) shoulderBag(b, D, lod, L.handbag, L.umbrella ?? null); if (L.camera) camera(b, D, lod);
 }
@@ -620,8 +629,9 @@ function carried(b, D, L, lod, front) {
  */
 function jacket(b, D, L, lod, front) {
   const hi = !lod, o = lod ? 1.6 : 1, T = D.top, { rx, rz, cz } = D.collar, q = rx / .0745, y = D.hipY, n = lod ? 8 : 18, open = { capStart: false, capEnd: false }, dark = mix(L.cloth, PAL.ink, .22), trim = L.trim ?? dark, stitch = hi ? .035 : 9;
-  coatBody(b, D, lod, L.cloth, L.lining);
-  const vs = D.coatRows[lod].filter((v) => v < T - .035); vs.push(T - .024);
+  if (L.cut === 'pull') { WEAR.sweater(b, D, L, lod, front); return; }
+  coatBody(b, D, lod, L.cloth, L.lining, L);
+  const low = L.waist ?? (L.band != null ? D.hem + .046 : 0), vs = D.coatRows[lod].filter((v) => v < T - .035 && v > low + .01); if (low) vs.unshift(low + .002); vs.push(T - .024);
   b.paint(trim); strip(b, front, vs, () => [[-.030, -.005], [-.030, .0045 * o], [-.026, .0068 * o], [.026, .0068 * o], [.030, .0045 * o], [.030, -.005]]);
   b.paint(L.zip ?? PAL.steel, { gloss: .4 }); strip(b, front, vs, () => [[-.0042, .002], [-.0042, .0088 * o], [.0042, .0088 * o], [.0042, .002]]);
   if (L.band != null) { b.paint(L.band); girth(b, D, D.hem - .001, D.hem + .046, .0065, lod); }
@@ -629,7 +639,7 @@ function jacket(b, D, L, lod, front) {
   const kind = L.scarf != null ? null : L.collar;
   if (kind === 'shirt' || kind === 'hood') { b.paint(L.under ?? PAL.cream); neckRings(b, [[-.030, .066], [.008, .064], [.016, .0605], [.006, .056]].map(([v, r]) => [T + v, r * q]), cz, .22, n, open); }
   b.paint(kind === 'hood' ? L.hoodCol ?? L.cloth : kind === 'rib' ? L.band ?? trim : L.collarCol ?? L.cloth);
-  if (L.collar === 'hood') { b.paint(L.hoodCol ?? L.cloth); hood(b, D, lod); }
+  if (L.collar === 'hood') { if (L.hoodUp == null) { b.paint(L.hoodCol ?? L.cloth); hood(b, D, lod); } }
   else if (kind === 'stand') neckRings(b, [[-.026, .078], [.012, .0765], [.028, .0735], [.034, .0695], [.028, .0640], [-.016, .0600]].map(([v, r]) => [T + v, r * q]), cz, .24, n, open);
   else if (kind === 'rib') neckRings(b, [[-.028, .078], [-.004, .0755], [.012, .0715], [.017, .0680], [.010, .0630], [-.016, .0600]].map(([v, r]) => [T + v, r * q]), cz, .24, n, open);
   else if (kind === 'shirt') collarWrap(b, { a0: 1.20, rx, rz, cz, y: T - .005, rise: .012, sec: [[-.002, -.024], [0, .021], [.006, .027], [.013, .020], [.034 * q, -.030], [.028 * q, -.036]] }, lod ? 6 : 16);
@@ -646,12 +656,19 @@ function jacket(b, D, L, lod, front) {
   if (hi) { b.paint(PAL.steel, { gloss: .5 }); patch(b, front, [[-.020, y + .082], [.020, y + .082], [.020, y + .118], [-.020, y + .118]], { off: .0175, th: .008, bevel: .003 }); }
   b.paint(PAL.ochre, { gloss: .45, k: 1.15 }); patch(b, front, [[.074, y + .418], [.092, y + .427], [.110, y + .418], [.108, y + .390], [.092, y + .372], [.076, y + .390]], { off: .011 * o, th: .013, bevel: .003 });
 }
+/** Sleeve rows cut at every stripe, and the colour of a stripe. */
+/** A clean edge at `at` in a list of rows: the colour changes there and nowhere else. */
+function crisp(rows, at) { const i = rows.findIndex((r) => r[0] > at); if (i < 1) return rows; const p = rows[i - 1], q = rows[i], cut = (t) => { const k = (t - p[0]) / (q[0] - p[0]); return [t, lerp(p[1], q[1], k), lerp(p[2], q[2], k)]; }; return [...rows.slice(0, i), cut(at - .0003), cut(at + .0003), ...rows.slice(i)]; }
+function ringed(arm, high) { const rows = arm.slice(0, -2), k = curve(rows.map((r) => r.slice(0, 3))), e = rows[rows.length - 1][0], out = rows.filter((r) => r[0] < .02 || r[0] > e - .03); for (let t = .02 + high * .5; t < e - .05; t += high * .5) for (const d of [-.0003, .0003]) out.push([t + d, ...k(t + d)]); return [...out.sort((a, b) => a[0] - b[0]), ...arm.slice(-2)]; }
+const hoop = (L, t, lod) => (L.stripes && !lod && t > .02 && t < .44 && Math.floor((t - .02) / L.stripes[1]) % 2 ? L.stripes[0] : null);
 /** Sleeve rows with stitched tubes, from the plain rows of the same arm. */
 function padded(arm, g) {
   const rows = arm.slice(0, -2), k = curve(rows.map((r) => r.slice(0, 3))), e = rows[rows.length - 1][0], out = rows.slice(0, 4).map((r) => [r[0], r[1] + g * .5, r[2] + g * .5]);
   for (let t = .04; t < e - .07; t += .08) for (const [d, s] of [[0, -.2], [.024, 1], [.056, 1]]) { const [x, z] = k(t + d); out.push([t + d, x + g * s, z + g * s]); }
   const [x, z] = k(e); out.push([e - .010, x * .98, z * .98], [e, x * .93, z * .93], ...arm.slice(-2).map(([t, u, v]) => [t, u * .9, v * .9])); return out;
 }
+
+const WEAR = wear({ curve, lerp, ss, bell, add, unit, worn, lock, patch, densify, strip, strap, girth, neckRings, coatBody, hairShell, peak, aside, hood, CROWN, NAPE, SWEPT, LOOSE });
 
 // ───────────────────────── skeleton and skinning ─────────────────────────
 // Six skirt bones hinge on the cloth at hip height, sixty degrees apart; the coat is blended between neighbours. Fingers, eyes and lids come last.
@@ -758,6 +775,8 @@ MAN.head.K = [
  *   skin, hair (colours), hairStyle, hairAlt, hat + hatCol/hatTrim, glasses 'clear' | 'dark', frames, beard (thickness), moustache, beardCol, phones, face (see headFor), headK = size of the head
  *   hand { fat, bone, width, long, nails, size }, gloves (colour), limb = how thick arms and legs are, neck = how thick the neck is
  *   cut 'zip' = jacket() instead of the coat; hem, bulk, belly, box, cinch, quilt = tailored(); cloth, lining, scarf, pack, satchel, handbag, umbrella, camera, trousers, jeans, trainers + sole
+ *   cut 'pull' = over the head (wear.js: collar 'crew' | 'roll' | 'vee' | 'hood', band, pouch); sleeves = their own colour; stripes [colour, height]; waist + skirt = another colour below; hoodUp; hairLen for 'long' and 'braid'
+ *   apron, bands (work vest), tools, card, stetho, buttons, guitar: see extras() in wear.js
  * The man's coat: lapel, shirt, tie, neckwear 'tie' | 'open' | 'roll' | 'scarf', shoes. The woman's coat: roll, boots.
  */
 const manLook = (look) => ({
@@ -770,10 +789,11 @@ const thicker = (rows, k) => (k === 1 ? rows : rows.map((r) => [r[0], r[1] * k, 
 function buildMan(lod, look = {}) {
   distant = lod > 0;
   const L = manLook(look), b = new Builder(), D = tailored(MAN, L, lod), W = skins(D, D.bones), H = headFor(D, look), hi = !lod;
-  const { cloth, skin } = L, front = frontOf(D.coat), back = backOf(D.coat), zip = L.cut === 'zip';
+  const { cloth, skin } = L, front = frontOf(D.coat), back = backOf(D.coat), zip = !!L.cut;
 
   b.skin = W.head;
-  b.at({ y: D.headY, z: D.headZ, s: D.headS * L.headK }, () => { buildHead(b, H, lod, W); hairdo(b, H, lod, L.hairStyle, L.hair, L.hairAlt, !!L.hat); headgear(b, H, lod, L); });
+  b.at({ y: D.headY, z: D.headZ, s: D.headS * L.headK }, () => { buildHead(b, H, lod, W); hairdo(b, H, lod, L.hairStyle, L.hair, L.hairAlt, !!L.hat && L.hat !== 'band'); headgear(b, H, lod, L); });
+  WEAR.behind(b, D, H, W, lod, L);
   b.skin = W.neck; b.paint(mix(skin, PAL.umber, .07));
   // Wide where it leaves the collar, wide again where it goes up into jaw and skull.
   const nk = (y) => lerp(1, L.neck, ss(1.535, 1.56, y));
@@ -787,12 +807,12 @@ function buildMan(lod, look = {}) {
   // Sleeves, shirt cuffs, hands. The arm has a shoulder, an upper arm, a narrow elbow, the belly of the forearm and a wrist.
   // Fourth number of a row is a fold on the inside of the elbow. The last row closes the opening round the wrist.
   const plain = [[-.046, .012, .014], [-.041, .036, .042], [-.027, .060, .068], [-.006, .0712, .0778], [.016, .0702, .0775], [.07, .0660, .0745], [.14, .0642, .0728], [.205, .0602, .0660], [.250, .0562, .0605, .04], [.283, .0565, .0605, -.09], [.310, .0575, .0622, .11], [.350, .0580, .0632, -.06], [.41, .0545, .0592], [.47, .0498, .0538], [.514, .0480, .0520, .05], [.539, .0475, .0515], [.5445, .0450, .0490], [.524, .038, .042], [.525, .016, .020]];
-  const whole = thicker(L.quilt ? padded(plain, .0065) : plain, lerp(1, L.limb, .8)), arm = lod ? thin(thin(whole)) : whole, rib = L.band != null ? (i) => (arm[i][0] > .499 ? L.band : null) : null;
+  const whole = thicker(L.quilt && L.sleeves == null ? padded(plain, .0065) : plain, lerp(1, L.limb, .8)), arm = lod ? thin(thin(whole)) : L.stripes ? ringed(whole, L.stripes[1]) : L.band != null ? crisp(whole, .499) : whole, rib = L.band != null || L.stripes ? (i) => (L.band != null && arm[i][0] > .499 ? L.band : hoop(L, arm[i][0], lod)) : null;
   const legs = [[.86, .0775, .083], [.73, .0735, .080], [.61, .0665, .0745, .001], [.53, .0620, .0690, .003, 0, 0, .003], [.495, .0605, .0680, .005, 0, .002, -.004], [.462, .0592, .0672, .001, 0, 0, .004], [.40, .0598, .0700, -.005], [.33, .0582, .0692, -.007], [.24, .0550, .0650, -.004], [.17, .0535, .0645, -.001, 0, .003], [.128, .0532, .0660, .003, 0, -.003], [.100, .0532, .0670, .004, .06, .005], [.062, .0560, .077, .009, .20], [.060, .0525, .073, .009, .20], [.085, .044, .060, .004], [.088, .030, .042]];
   const leg = thicker(lod ? [0, 2, 4, 7, 9, 12, 14].map((i) => legs[i]) : legs, lerp(1, L.limb, .7)); if (D.hem > .83) leg.unshift([D.hipY, .070, .074]);
   const cap = mix(L.shoes, PAL.ink, .32);
   for (const s of [1, -1]) b.at({ sx: s }, () => {
-    b.skin = W.arm(s, false); b.paint(cloth); sleeve(b, D, arm, lod ? 5 : 11, { capEnd: false, colorAt: rib });
+    b.skin = W.arm(s, false); b.paint(L.sleeves ?? cloth); sleeve(b, D, arm, lod ? 5 : 11, { capEnd: false, colorAt: rib });
     if (hi && !zip && L.neckwear !== 'roll' && L.neckwear !== 'scarf') { b.paint(L.shirt); sleeve(b, D, [[.518, .036, .040], [.5545, .0368, .0408], [.5565, .0342, .0382], [.541, .030, .034], [.542, .015, .019]], 9, { capStart: false, capEnd: false, colorAt: (i) => (i > 2 ? PAL.umber : null) }); }
     b.skin = W.arm(s, true); hand(b, D, W, s, lod, L);
     b.skin = W.leg(s); b.paint(L.trousers); trouser(b, D, leg, lod ? 6 : 12, L.jeans ? 0 : .0055, { capEnd: false });
@@ -887,11 +907,11 @@ function headscarf(b, D, H, W, lod, col, headK) {
 
 function buildWoman(lod, look = {}) {
   distant = lod > 0;
-  const L = womanLook(look), b = new Builder(), D = tailored(WOMAN, L, lod), W = skins(D, D.bones), H = headFor(D, look), front = frontOf(D.coat), back = backOf(D.coat), zip = L.cut === 'zip', { cloth, skin } = L;
+  const L = womanLook(look), b = new Builder(), D = tailored(WOMAN, L, lod), W = skins(D, D.bones), H = headFor(D, look), front = frontOf(D.coat), back = backOf(D.coat), zip = !!L.cut, { cloth, skin } = L;
 
   b.skin = W.head;
-  b.at({ y: D.headY, z: D.headZ, s: D.headS * L.headK }, () => { buildHead(b, H, lod, W); if (L.headscarf == null) { b.skin = W.hair; hairdo(b, H, lod, L.hairStyle, L.hair, L.hairAlt, !!L.hat); } b.skin = W.head; headgear(b, H, lod, L); });
-  if (L.headscarf != null) headscarf(b, D, H, W, lod, L.headscarf, L.headK);
+  b.at({ y: D.headY, z: D.headZ, s: D.headS * L.headK }, () => { buildHead(b, H, lod, W); if (L.headscarf == null) { b.skin = W.hair; hairdo(b, H, lod, L.hairStyle, L.hair, L.hairAlt, !!L.hat && L.hat !== 'band'); } b.skin = W.head; headgear(b, H, lod, L); });
+  if (L.headscarf != null) headscarf(b, D, H, W, lod, L.headscarf, L.headK); WEAR.behind(b, D, H, W, lod, L);
   b.skin = W.neck; b.paint(mix(skin, PAL.umber, .07));
   const nk = (y) => lerp(1, L.neck, ss(1.450, 1.470, y));
   neck(b, (lod ? [[1.37, .049, -.012], [1.46, .0432, -.008], [1.535, .0455, -.002]] : [[1.37, .049, -.012], [1.415, .0440, -.011], [1.452, .0428, -.009], [1.480, .0436, -.006], [1.508, .0448, -.003], [1.535, .0460, -.001]]).map(([y, r, z]) => [y, r * nk(y), z]), lod ? 7 : 16, .0022);
@@ -903,14 +923,14 @@ function buildWoman(lod, look = {}) {
 
   const fitted = [[-.038, .010, .012], [-.034, .031, .035], [-.022, .050, .055], [-.002, .0582, .0635], [.02, .0572, .0630], [.08, .0538, .0600], [.14, .0522, .0582], [.195, .0492, .0540, .03], [.236, .0465, .0502, -.09], [.266, .0470, .0510, .11], [.298, .0474, .0520, -.06], [.345, .0458, .0504, .04]];
   const plain = [...fitted, ...(zip ? [[.393, .0432, .0477], [.438, .0412, .0457], [.455, .0404, .0449], [.4875, .0398, .0443], [.4925, .0378, .0418], [.470, .032, .036], [.471, .015, .019]] : [[.418, .0435, .0482], [.4195, .0495, .0545], [.4530, .0505, .0555], [.4875, .0508, .0558], [.4925, .0478, .0523], [.470, .034, .038], [.471, .015, .019]])];
-  const whole = thicker(L.quilt ? padded(plain, .006) : plain, lerp(1, L.limb, .8)), arm = lod ? (L.quilt ? thin(thin(whole)) : [0, 3, 6, 9, 12, 13, 16, 18].map((i) => whole[i])) : whole, dark = mix(PAL.umber, PAL.ink, .3), last = arm.length - 1;
-  const cuff = (i) => (i >= last - (lod ? 0 : 1) ? dark : zip ? (L.band != null && arm[i][0] > .447 ? L.band : null) : arm[i][0] > .4190 ? L.facing : null);
+  const whole = thicker(L.quilt && L.sleeves == null ? padded(plain, .006) : plain, lerp(1, L.limb, .8)), arm = lod ? (L.quilt && L.sleeves == null ? thin(thin(whole)) : [0, 3, 6, 9, 12, 13, 16, 18].map((i) => whole[i])) : L.stripes && zip ? ringed(whole, L.stripes[1]) : zip && L.band != null ? crisp(whole, .447) : whole, dark = mix(PAL.umber, PAL.ink, .3), last = arm.length - 1;
+  const cuff = (i) => (i >= last - (lod ? 0 : 1) ? dark : zip ? (L.band != null && arm[i][0] > .447 ? L.band : hoop(L, arm[i][0], lod)) : arm[i][0] > .4190 ? L.facing : null);
   const long = L.trainers != null; // trousers over trainers, or tucked into boots
   const legs = long ? [[.84, .0700, .0755], [.70, .0650, .0715], [.56, .0565, .0635, .001], [.475, .0515, .0585, .005], [.41, .0495, .0585, -.003], [.33, .0488, .0592, -.007], [.22, .0460, .0540, -.003], [.13, .0458, .053, .001], [.085, .0455, .057, .004, .10], [.083, .0425, .053, .004, .10], [.105, .034, .042, .002]]
     : [[.84, .0700, .0755], [.70, .0650, .0715], [.56, .0555, .0615, .001], [.475, .0495, .0560, .005], [.41, .0475, .0560, -.004], [.34, .0452, .0545, -.008], [.25, .0385, .0455, -.006], [.17, .0325, .036, -.004], [.12, .030, .033, -.003]];
   const leg = thicker(lod ? thin(legs) : legs, lerp(1, L.limb, long ? .7 : .4)); if (D.hem > .79) leg.unshift([D.hipY, .063, .069]);
   for (const s of [1, -1]) b.at({ sx: s }, () => {
-    b.skin = W.arm(s, false); b.paint(cloth); sleeve(b, D, arm, lod ? 5 : 11, { capEnd: false, colorAt: cuff });
+    b.skin = W.arm(s, false); b.paint(L.sleeves ?? cloth); sleeve(b, D, arm, lod ? 5 : 11, { capEnd: false, colorAt: cuff });
     b.skin = W.arm(s, true); hand(b, D, W, s, lod, L);
     b.skin = W.leg(s); b.paint(L.trousers); trouser(b, D, leg, lod ? 6 : 12, 0, { capEnd: false });
     if (long) { b.skin = W.shoe(s); trainer(b, D, lod, .86, L.trainers, L.sole ?? PAL.bone); return; }
@@ -984,7 +1004,7 @@ function plant(P, D, R, feet) {
     P.rot(p + 'Thigh', t, 0, r); P.rot(p + 'Shin', k, 0, 0);
     const leg = q.clone().multiply(euler(t, 0, r)).multiply(euler(k, 0, 0)), e = new THREE.Euler().setFromQuaternion(leg.invert().multiply(euler(f.pitch, f.yaw, f.roll || 0)), 'YXZ');
     P.rot(p + 'Foot', e.x, e.y, e.z); P.rot(p + 'Toe', -f.toe, 0, 0);
-    out.push({ t, k });
+    out.push({ t, k, r });
   });
   skirt(P, D, out, R);
 }
@@ -998,16 +1018,17 @@ function coatDepth(D) {
 /** The coat hangs until a leg reaches it, then rides on that leg. R.seat = 1: they sit on it, so back and sides run forward under the thighs and never hang through the chair. */
 function skirt(P, D, legs, R) {
   const A = D.hipY - D.kneeY, B = D.kneeY - D.ankleY, Z = coatDepth(D), seat = R.seat || 0;
-  legs.forEach(({ t, k }, i) => {
+  legs.forEach(({ t, k, r: aside = 0 }, i) => {
     const s = i ? -1 : 1, S = i ? 'R' : 'L', ky = A * Math.cos(t), kz = -A * Math.sin(t), c = Math.max(.3, Math.cos(t + k)), u = clamp((D.hipY - D.hem - ky) / (B * c));
     let f = .012, h = .018;
     for (const [y0, z, r] of [[ky, kz, D.legR], [ky + u * B * c, kz - u * B * Math.sin(t + k), D.calfR]]) {
       const y = Math.max(.05, y0); f = smax(f, Math.asin(clamp((z + r - Z['F' + S](D.hipY - y)) / y, -.8, .8)));
       h = smax(h, Math.asin(clamp((-z + r + Z['B' + S](D.hipY - y)) / y, -.8, .8)));
     }
+    if (R.loose) f += R.loose * ss(-.05, .45, -t); // told() with loose: short jackets and wide skirts need the room too
     if (t < -.75) f = smax(f, Math.min(1.75, .28 - t) * ss(.75, 1.30, -t)); // crouching or sitting: the front lies along the thigh, or on the ground between the knees
-    const level = -R.rz * .8;
-    P.rot('coatF' + S, -f, 0, level); P.rot('coatB' + S, lerp(h, -1.24, seat), 0, level * (1 - seat)); P.rot('coat' + S, lerp((h - f) * .5, -1.32, seat), 0, (level + s * .02) * (1 - seat));
+    const level = -R.rz * .8, wide = s * clamp(s * aside - .07 + (R.loose || 0) * .5, 0, .5); // a step to the side takes that side of the coat along
+    P.rot('coatF' + S, -f, 0, level + wide * .6); P.rot('coatB' + S, lerp(h, -1.24, seat), 0, (level + wide * .6) * (1 - seat)); P.rot('coat' + S, lerp((h - f) * .5, -1.32, seat), 0, (level + s * .02 + wide) * (1 - seat));
   });
 }
 
@@ -1045,6 +1066,7 @@ function reach(P, D, s, at, pole, F, N) {
 const GRIPS = { // besides those of anatomy.js
   slab: { f: [[.08, .10, .06], [.06, .12, .08], [.10, .16, .10], [.20, .30, .16]], t: { fold: .30, c: [.15, .10] } }, // a telephone flat along palm and fingers, the thumb over its edge
   trigger: { f: [[.34, .78, .40], [1.10, 1.25, .60], [1.16, 1.32, .64], [1.20, 1.34, .62]], t: { fold: .80, c: [.40, .50] } },
+  mug: { f: [[.44, .62, .34], [.48, .68, .36], [.52, .72, .38], [.58, .76, .40]], t: { fold: .62, c: [.30, .30] } }, // round something as thick as a paper cup
   cup: { f: [[.80, .95, .40], [.90, 1.05, .45], [1.00, 1.10, .50], [1.06, 1.12, .50]], t: { fold: .45, c: [.20, .20] } }, // round the other hand
 };
 const turned = new Map();
@@ -1139,7 +1161,9 @@ function gait(D, G) {
       P.rot('neck', -G.lean * .4 - G.curl * .25 + G.gaze * .4 - nod(1.25) * .6, -G.chest * .42 * turn(.50), roll(.34) * .08 - sling(.30) * .4 + G.tilt * .4);
       P.rot('head', -G.lean * .6 - G.curl * .75 + G.gaze * .6 - nod(1.6) * .7, -G.chest * .50 * turn(.66) + .012 * G.loose * turn(1.4), roll(.44) * .06 - sling(.42) * .4 + G.tilt * .6);
       for (const [p, s, u] of [['l', 1, w], ['r', -1, w + PI]]) {
+        if (G.keep && s < 0) continue; // that hand is busy: keepHand()
         P.move(p + 'UpperArm', 0, G.hunch - G.drop * drop, 0);
+        if (G.hold === 'folded') { const at = s > 0 ? [-.115, .215, .225] : [-.100, .250, .287]; at[1] += .004 * drop; reach(P, D, s, at, [.80, -1, .10], s > 0 ? [-1, .12, -.10] : [-1, .16, -.18], [0, -.10, -1]); fingers(P, s, 'soft'); continue; }
         if (G.hold === 'pockets') { reach(P, D, s, [.185, .430 + .004 * drop, .070 + .008 * Math.cos(u - .5)], [.55, .10, -1], [-.45, -.85, .12], [-.85, .35, -.35]); continue; }
         if (G.hold === 'back') { reach(P, D, s, [.050, .400 + .004 * drop + s * .012, -.205], [1, -.10, -.55], [-.75, -.65, 0], [0, .10, -1]); fingers(P, s, 'hold', .5); continue; }
         if (G.hold === 'strap' && s < 0) { reach(P, D, s, [.125, .185 + .004 * drop, .170], [.60, -1, -.10], [-.35, .88, -.10], [-.10, 0, -1]); fingers(P, s, 'hold'); continue; }
@@ -1159,11 +1183,11 @@ function gait(D, G) {
 }
 /** The walk itself. glance = [yaw, pitch]: the same steps with the attention somewhere else, to be blended in at the same phase. twist = the whole body turned that far while the feet go straight on. */
 const walk = (D, g, glance = null, twist = 0) => (ph, P) => {
-  const w = TAU * ph, feet = g.feet(ph), R = g.hips(w); R.ry += twist * .34; plant(P, D, room(D, R, feet), feet); g.cloth(P, w); g.upper(P, w);
+  const w = TAU * ph, feet = g.feet(ph), R = g.hips(w); R.ry += twist * .34; plant(P, D, room(D, R, feet), feet); g.cloth(P, w); g.upper(P, w); const keep = () => { if (g.G.keep) g.G.keep(P, D, w, 1, g.G); }; // last, when the trunk is where it is going to be
   if (twist) { P.rot('spine', 0, twist * .30, 0); P.rot('chest', .03, twist * .36, 0); P.rot('neck', 0, -twist * .45, 0); P.rot('head', 0, -twist * .50, 0); eyes(P, -twist * .15, .04); }
-  if (!glance) return;
+  if (!glance) return keep();
   const k = g.G.hold === 'phone' ? .6 : 1, y = glance[0] * k, x = glance[1], up = Math.max(0, g.G.gaze);
-  P.rot('spine', 0, y * .08, 0); P.rot('chest', x * .12, y * .15, 0); P.rot('neck', x * .30 - up * .35, y * .29, 0); P.rot('head', x * .58 - up * .50, y * .48, -y * .05); eyes(P, y * .35, x * .30);
+  P.rot('spine', 0, y * .08, 0); P.rot('chest', x * .12, y * .15, 0); P.rot('neck', x * .30 - up * .35, y * .29, 0); P.rot('head', x * .58 - up * .50, y * .48, -y * .05); eyes(P, y * .35, x * .30); keep();
 };
 
 // Setting off and coming to rest. The body covers `dist` metres along `travel`, and each foot stays put until it is really lifted.
@@ -1181,8 +1205,9 @@ function startWalk(D, g, Q) {
     const z = travel(t), w = TAU * (1 + (z - dist) / st), k = ss(.10, .92, t), S = standHips(D, Q, 0, 0, 0);
     const feet = [left(t), right(t)].map((f, i) => { const s = i ? -1 : 1, q = i ? Q.right : Q.left; return { x: lerp(q[0], s * G.track, f[4]), y: f[0], z: f[1] - z, pitch: f[2], toe: f[3], yaw: lerp(q[2], s * G.toeOut + G.asym * .3, f[4]) }; });
     plant(P, D, room(D, mixHips(S, g.hips(w), ss(.22, .75, t), ss(.06, .50, t), k), feet), feet);
-    g.cloth(part(P, k), w); g.upper(part(P, k), w); standUpper(part(P, 1 - k), Q, 0, 0, S);
+    g.cloth(part(P, k), w); g.upper(part(P, k), w); standUpper(part(P, 1 - k), Q, 0, 0, S, G.keep ? [1, 0] : [1, 1]);
     const tip = ss(.02, .32, t) * ss(.95, .45, t); P.rot('spine', .030 * tip, 0, 0); P.rot('head', -.022 * tip, 0, 0); // the chest goes first, the eyes stay level
+    if (G.keep) G.keep(P, D, w, k, G);
   } };
 }
 /** From phase .5: a shorter left step takes the weight, the right foot closes beside it, and the body settles. */
@@ -1196,8 +1221,9 @@ function stopWalk(D, g, Q) {
     const z = travel(t), w = TAU * (.5 + z / st), k = 1 - ss(.08, .90, t), S = standHips(D, Q, 0, 0, 0);
     const feet = [left(t), right(t)].map((f, i) => { const s = i ? -1 : 1, q = i ? Q.right : Q.left; return { x: lerp(s * G.track, q[0], f[4]), y: f[0], z: f[1] - z, pitch: f[2], toe: f[3], yaw: lerp(s * G.toeOut + G.asym * .3, q[2], f[4]) }; });
     plant(P, D, room(D, mixHips(S, g.hips(w), 1 - ss(.35, .86, t), 1 - ss(.25, .82, t), k), feet), feet);
-    g.cloth(part(P, k), w); g.upper(part(P, k), w); standUpper(part(P, 1 - k), Q, 0, 0, S);
+    g.cloth(part(P, k), w); g.upper(part(P, k), w); standUpper(part(P, 1 - k), Q, 0, 0, S, G.keep ? [1, 0] : [1, 1]);
     const over = ss(.12, .40, t) * ss(.70, .42, t), back = ss(.48, .70, t) * ss(1, .74, t); P.rot('spine', .030 * over - .014 * back, 0, 0); P.rot('head', -.018 * over + .010 * back, 0, 0); // carried on, then back upright
+    if (G.keep) G.keep(P, D, w, k, G);
   } };
 }
 
@@ -1461,7 +1487,7 @@ function footAt(D, q, s, r) {
 /**
  * dur seconds long. T = { breaths, over, hip, body, see, pace, l, r, lf, rf, blink, phone, also }, all rows in seconds:
  *   over [t, 0..1] weight onto the right leg · hip [t, x, sink, z, rx, ry, rz] metres on the man · body [t, spine x y z, chest x y z] · see: attention · l, r: hands · lf, rf: feet
- *   also(P, t, D, ph): whatever rows cannot say, with busy(t) = the share of both arms it takes for itself. spec may be a function of (D, Q), because he and she do not do it the same way. A clip starts and ends in the standing pose when its rows do.
+ *   keep(P, t, D): a right hand that never comes down (a stick) · also(P, t, D, ph): whatever rows cannot say, with busy(t) (busyL: the left alone) = the share of both arms it takes for itself. spec may be a function of (D, Q), because he and she do not do it the same way. A clip starts and ends in the standing pose when its rows do.
  */
 const told = (spec) => (D, Q, dur, frames, once) => {
   const T = typeof spec === 'function' ? spec(D, Q) : spec, n = once ? frames - 1 : frames, k = legSize(D), breaths = T.breaths ?? Math.max(1, Math.round(dur / 3.3)), row = (r) => (r ? lineOf(r) : null), over = row(T.over), hip = row(T.hip), body = row(T.body), lf = row(T.lf), rf = row(T.rf), l = T.l && handWay(T.l), r = T.r && handWay(T.r), see = attention(T.see || [[0, 0, 0]], T.pace);
@@ -1470,9 +1496,9 @@ const told = (spec) => (D, Q, dur, frames, once) => {
     const P = new Pose(P0, D), t = ph * dur, a = l && l(t), b = r && r(t), breath = TAU * ph * breaths, sway = TAU * ph * rest, H = standHips(D, Q, breath, sway, over ? over(t)[0] : 0);
     const feet = [footAt(D, Q.left, 1, lf ? lf(t) : still), footAt(D, Q.right, -1, rf ? rf(t) : still)];
     if (hip) { const h = hip(t); H.x += h[0] * k; H.y -= h[1] * k; H.z += h[2] * k; H.rx += h[3]; H.ry += h[4]; H.rz += h[5]; }
-    plant(P, D, room(D, H, feet), feet); standUpper(P, Q, breath, sway, H, [1 - (a ? a.w : T.busy ? T.busy(t) : 0), 1 - (b ? b.w : T.busy ? T.busy(t) : 0)]);
+    H.loose = T.loose || 0; plant(P, D, room(D, H, feet), feet); standUpper(P, Q, breath, sway, H, [1 - (a ? a.w : T.busyL ? T.busyL(t) : T.busy ? T.busy(t) : 0), 1 - (T.keep ? 1 : b ? b.w : T.busy ? T.busy(t) : 0)]);
     if (body) { const c = body(t); P.rot('spine', c[0], c[1], c[2]); P.rot('chest', c[3], c[4], c[5]); }
-    see(P, t); if (T.also) T.also(P, t, D, ph); if (a) handAt(P, D, 1, a); if (b) handAt(P, D, -1, b, T.phone); blinks(P, D, ph, n, wink);
+    see(P, t); if (T.keep) T.keep(P, t, D); if (T.also) T.also(P, t, D, ph); if (a) handAt(P, D, 1, a); if (b) handAt(P, D, -1, b, T.phone); blinks(P, D, ph, n, wink);
   };
 };
 
@@ -1884,6 +1910,35 @@ const seatLookBack = seated({ // the right arm over the other seat, the whole ba
   body: [[0, 0, 0, 0, 0, 0, 0], [.7, .02, -.20, .02, .02, -.24, .02], [2.0, .02, -.20, .02, .02, -.24, .02], [2.75, 0, 0, 0, 0, 0, 0]], see: [[0, 0, 0], [.08, -1.10, .02], [1.65, 0, 0]], blink: [.15, 1.30, 1.75],
 });
 
+// What you do to them on the road, and what they make of it.
+const seatFlinch = seated({ // whoa: back into the seat, elbows locked, shoulders at the ears, and slowly out of it
+  ...steer([[0, 0], [.16, -.16], [.42, .10], [.80, 0], [1.5, 0]]), hip: [[0, 0, 0, 0], [.14, -.07, 0, 0], [.60, -.05, 0, 0], [1.45, 0, 0, 0]], body: [[0, 0, 0, 0, 0, 0, 0], [.14, -.07, .02, 0, -.06, .02, 0], [.38, .05, 0, 0, .05, 0, 0], [.75, -.02, 0, 0, -.02, 0, 0], [1.5, 0, 0, 0, 0, 0, 0]], see: [[0, 0, 0], [.05, 0, -.03], [1.0, 0, 0]], blink: [.10, .95],
+  also(P, t) { const k = swell(.02, .14, .55, 1.4)(t); P.move('lUpperArm', 0, .022 * k, 0); P.move('rUpperArm', 0, .022 * k, 0); P.rot('head', .06 * swell(.14, .32, .4, .75)(t) - .05 * k, 0, 0); },
+});
+const seatShake = seated({ // no word, only the head, twice, and a breath
+  body: [[0, 0, 0, 0, 0, 0, 0], [.7, .02, 0, 0, .03, 0, 0], [1.7, -.02, 0, 0, -.03, 0, 0], [2.4, 0, 0, 0, 0, 0, 0]], see: [[0, 0, 0], [1.75, 0, .10], [2.2, 0, 0]], blink: [.30, 1.70], also(P, t) { P.rot('head', .05 * swell(.1, .5, 1.6, 2.2)(t), .20 * wobble(t, 1.35, .25, .55, 1.35, 1.75), 0); },
+});
+const slam = off(rim(1.10, 'straight'), .010, .085, -.030), rest = rim(1.05, 'straight');
+const seatSlap = seated({ // the flat hand on top of the wheel, twice, the second time for good
+  r: [here, [.22, 1, ...slam], [.33, 1, ...rest], [.40, 1, ...rest], [.62, 1, ...slam], [.72, 1, ...rest], [1.10, 1, ...rest], [1.70, 1, ...HOLD]], body: [[0, 0, 0, 0, 0, 0, 0], [.22, -.02, .02, 0, -.03, .03, 0], [.33, .04, .01, 0, .05, .02, 0], [.62, -.02, .02, 0, -.03, .03, 0], [.72, .06, .01, 0, .07, .02, 0], [1.10, .04, .01, 0, .05, .02, 0], [1.75, 0, 0, 0, 0, 0, 0]],
+  see: [[0, 0, 0], [.85, 0, -.06], [1.4, 0, 0]], blink: [.32, .71], also(P, t) { const k = Math.max(swell(.30, .34, .36, .52)(t), swell(.69, .73, .76, 1.05)(t)); P.rot('head', .07 * k, 0, 0); },
+});
+const BECK = [[.255, .455, .335], [-.30, 1, .15], [-1, -.10, -.10], 'soft', [.80, -1, -.20]], SWEEP = [[.090, .470, .350], [-.95, .55, .10], [-.45, .10, -1], 'soft', [.80, -1, -.10]];
+const seatGo = seated({ // go on, you first: one hand draws a line across the windscreen, twice, with a nod
+  r: [here, [.35, 1, ...BECK], [.62, 1, ...SWEEP], [.98, 1, ...BECK], [1.26, 1, ...SWEEP], [1.95, 1, ...HOLD]], body: [[0, 0, 0, 0, 0, 0, 0], [.6, .02, .03, 0, .02, .04, 0], [1.3, .02, .03, 0, .02, .04, 0], [2.0, 0, 0, 0, 0, 0, 0]], see: [[0, 0, 0], [.10, 0, -.02], [1.6, 0, 0]], blink: [.55, 1.60], also(P, t) { P.rot('head', .10 * (swell(.45, .62, .66, .90)(t) + swell(1.10, 1.26, 1.30, 1.60)(t)), 0, .05 * swell(.2, .5, 1.4, 1.8)(t)); },
+});
+const THANK = [[.225, .490, .345], [-.05, 1, .05], [-.05, 0, 1], 'straight', [.80, -1, -.20]];
+const seatThanks = seated({ // the hand up from the wheel for a moment
+  r: [here, [.30, 1, ...THANK], [.85, 1, ...off(THANK, 0, .012, 0)], [1.35, 1, ...HOLD]], body: [[0, 0, 0, 0, 0, 0, 0], [.4, .01, 0, 0, .02, 0, 0], [1.4, 0, 0, 0, 0, 0, 0]], see: [[0, 0, 0], [.10, 0, -.02], [1.1, 0, 0]], blink: [.95], also(P, t) { P.rot('head', .10 * swell(.32, .50, .56, .82)(t), 0, 0); },
+});
+const seatGlare = seated({ // slowly past, one hand on top of the wheel, the other palm turned up, and the head goes on shaking
+  r: [here, [.40, 1, ...rim(1.05, 'hold')], [2.60, 1, ...rim(1.05, 'hold')], [3.10, 1, ...HOLD]], l: [here, [.55, 1, ...ASK], [1.00, 1, ...off(ASK, .015, .030, 0)], [1.50, 1, ...ASK], [2.20, 1, ...HOLD]], body: [[0, 0, 0, 0, 0, 0, 0], [.5, -.02, .05, 0, -.02, .06, 0], [2.4, -.02, .05, 0, -.02, .06, 0], [3.1, 0, 0, 0, 0, 0, 0]],
+  see: [[0, 0, 0]], blink: [1.30, 2.75], also(P, t) { P.rot('head', .03, .11 * wobble(t, 1.0, .7, 1.1, 2.3, 2.8), .06 * swell(.3, .7, 2.2, 2.9)(t)); },
+});
+
+/** Everything told in moves.js. */
+const EXTRA = moves({ told, spell, off, again, wobble, swell, ss, lerp, onFace, touch, fingers, lids, reach, HIP, POCKET, OPEN, CUPPED, FRAME, HIGH });
+
 const ACTIONS = [ // [name, frames, seconds, pose, once, touch]: touch = arms that rest on their own body on purpose
   ['aim', 48, 4.4, aim], ['fire', 26, .55, fire, true], ['hurt', 32, 1.05, hurt, true, 'l'], ['fall', 52, 1.55, fall, true], ['dead', 4, 6, dead, false, true], ['cower', 52, 3.6, cower, false, true], ['phone', 64, 6.4, phone, false, 'r'], ['point', 44, 2.8, point],
   ['handsUp', 40, 4.2, handsUp], ['grab', 40, 1.9, grab], ['argue', 76, 5.2, argue], ['dance', 60, 2.3, dance], ['sit', 44, 7.5, sit, false, true], ['film', 44, 7.0, film],
@@ -1899,6 +1954,8 @@ const MORE = [
   ['fall2', 52, 1.7, fall2, true, true], ['dead2', 4, 6, lyingAfter(fall2), false, true], ['fall3', 52, 1.7, fall3, true, true], ['dead3', 4, 6, lyingAfter(fall3), false, true], ['handStop', 40, 2.2, handStop, true], ['angryArms', 52, 2.6, angryArms, true], ['cower2', 52, 3.8, cower2, false, true], ['rage', 72, 4.2, rage],
   ['seatDrive', 64, 8, seatDrive], ['seatDrive2', 48, 6, seatDrive2], ['seatWait', 64, 8, seatWait, false, true], ['seatPhone', 56, 7, seatPhone, false, 'l'], ['seatPassenger', 56, 8, seatPassenger, false, true],
   ['seatHonk', 30, .95, seatHonk, true], ['seatFist', 44, 2.4, seatFist, true], ['seatWave', 40, 2.2, seatWave, true], ['seatPalm', 40, 2.0, seatPalm, true], ['seatLeanOut', 44, 2.7, seatLeanOut, true], ['seatLookBack', 44, 2.8, seatLookBack, true],
+  ['seatFlinch', 36, 1.55, seatFlinch, true], ['seatShake', 44, 2.4, seatShake, true], ['seatSlap', 40, 1.8, seatSlap, true], ['seatGo', 42, 2.05, seatGo, true], ['seatThanks', 32, 1.45, seatThanks, true], ['seatGlare', 52, 3.2, seatGlare, true],
+  ...EXTRA.list,
 ];
 
 // He walks with his weight, shoulders rolling, head a little down. She walks upright with a crisp heel, and coat and hair follow.
@@ -1931,7 +1988,7 @@ function errands(G) {
     ['hurryLate', 48, m(1.16, .80, { lean: G.lean + .060, gaze: G.gaze + .02, yaw: G.yaw * 1.25, chest: G.chest * 1.2, shift: G.shift * .7, arm: G.arm * 1.25, elbow: .95, elbowSwing: G.elbowSwing * 1.2, push: G.push * 1.06, lift: G.lift * 1.15, nod: G.nod * 1.3, fling: G.fling * 1.7, loose: .7, off: G.off - .035 })],
     ['walkTired', 48, m(.74, 1.12, { lean: G.lean + .045, curl: .14, gaze: G.gaze + .16, hunch: -.010, yaw: G.yaw * .8, shift: G.shift * 1.35, roll: G.roll * 1.15, arm: G.arm * .36, elbow: G.elbow * .55, elbowSwing: G.elbowSwing * .4, strike: G.strike * .45, push: G.push * .66, lift: G.lift * .66, sway: G.sway * 1.4, knee: .978, float: .16, drop: .013, loose: 1.8 })],
     ['walkHandsBehind', 48, m(.82, 1.12, { hold: 'back', lean: G.lean - .015, curl: .03, chest: G.chest * .5, gaze: G.gaze + .03 }), null, 0, true], ['walkStrap', 48, m(.98, 1.0, { hold: 'strap', chest: G.chest * .8 }), null, 0, 'r'],
-    ['walkTalkL', 48, beside(1), [.78, .02]], ['walkTalkR', 48, beside(-1), [-.78, .02]], ['walkSqueezeL', 32, slim, null, -1], ['walkSqueezeR', 32, slim, null, 1],
+    ['walkTalkL', 48, beside(1), [.78, .02]], ['walkTalkR', 48, beside(-1), [-.78, .02]], ['walkSqueezeL', 32, slim, null, -1], ['walkSqueezeR', 32, slim, null, 1], ...EXTRA.walks(G),
   ];
 }
 
@@ -1952,6 +2009,11 @@ function clipsOf(D, G0, Q, tempo) {
     clips['start' + Name] = { frames: 40, once: true, ...touch, dur: PACE * a.dist / speed, pace: PACE, ...a };
     clips['stop' + Name] = { frames: 44, once: true, ...touch, dur: PACE * b.dist / speed, pace: PACE, ...b };
   }
+  for (const [name, G] of Object.entries(EXTRA.moods(G0))) { // something in the right hand from the first step to the last
+    const g = gait(D, G), Name = name[0].toUpperCase() + name.slice(1), time = { dur: G.dur, stride: G.stride }, speed = G.stride / G.dur, at = (pose) => (ph, P) => pose(ph, new Pose(P, D)), a = startWalk(D, g, Q), b = stopWalk(D, g, Q);
+    clips[name] = { frames: 40, ...time, pose: at(walk(D, g)) }; clips[name + 'L'] = { frames: 24, ...time, pose: at(walk(D, g, [.62, -.04])) }; clips[name + 'R'] = { frames: 24, ...time, pose: at(walk(D, g, [-.62, -.04])) };
+    clips['start' + Name] = { frames: 32, once: true, dur: PACE * a.dist / speed, pace: PACE, ...a, pose: at(a.pose) }; clips['stop' + Name] = { frames: 34, once: true, dur: PACE * b.dist / speed, pace: PACE, ...b, pose: at(b.pose) };
+  }
   for (const [name, frames, G, glance, twist, touch] of errands(G0)) clips[name] = { frames, dur: G.dur, stride: G.stride, ...(touch && { touch }), pose: walk(D, gait(D, G), glance || null, twist || 0) };
   for (const [name, frames, dur, make] of [['stand', 48, 6.2, stand], ['look', 64, 8.2, look], ['waitShift', 48, 7.4, waitShift], ['waitWatch', 64, 5.6, waitWatch], ['waitLight', 56, 6.6, waitLight], ['waitHands', 96, 6.4, waitHands]]) clips[name] = { frames, dur: dur * tempo, pose: make(D, Q) };
   const leg = D.hipY - D.ankleY; clips.run = { frames: 40, dur: .68 * tempo, stride: RUN * leg, pose: run(D) };
@@ -1970,10 +2032,10 @@ export const PEOPLE = {
  * Loops, except: fidget, startle, bump, hurt, hail, greet, angry, carOnce are once-clips from the standing (carOnce: driving) pose and back; fall holds [once, loop that lies there].
  */
 export const VARIANTS = {
-  stand: ['stand', 'stand2', 'stand3', 'stand4'], walk: ['walk', 'walkEasy', 'walkBrisk', 'walkHeavy', 'walkProud', 'walkPockets', 'walkLight', 'walkHandsBehind', 'walkStrap', 'walkTired'], hurry: ['hurryLate', 'jog', 'walkBrisk'], run: ['run', 'run2', 'run3'], panic: ['runPanic', 'run3', 'runLookBack'],
-  look: ['look', 'look2', 'look3'], lookUp: ['lookUp', 'window'], talk: ['talkA', 'talkB', 'talkC', 'talkD'], listen: ['listen', 'foldArms', 'stand4'], argue: ['argue', 'rage'], wait: ['waitShift', 'waitWatch', 'waitLight', 'waitHands', 'foldArms', 'tapFoot', 'rub', 'stand2', 'stand3'],
-  call: ['phoneCall', 'phone'], camera: ['photo', 'selfie', 'film'], dance: ['dance', 'dance2'], sit: ['sit', 'sit2'], cower: ['cower', 'cower2'], drive: ['seatDrive', 'seatDrive2'], carWait: ['seatWait', 'seatPhone', 'seatDrive2'],
-  fidget: ['yawn', 'stretch', 'scratch', 'checkBag', 'tieShoe', 'shrug', 'sneeze'], greet: ['waveHi', 'shrug'], hail: ['hail', 'hail2'], startle: ['startle', 'startle2', 'jumpBack'], bump: ['bumpL', 'bumpR'], hurt: ['hurt', 'hurt2', 'hurt3'], angry: ['angryArms', 'handStop'], carOnce: ['seatHonk', 'seatFist', 'seatWave', 'seatPalm', 'seatLeanOut', 'seatLookBack'],
+  stand: ['stand', 'stand2', 'stand3', 'stand4'], walk: ['walk', 'walkEasy', 'walkBrisk', 'walkHeavy', 'walkProud', 'walkPockets', 'walkLight', 'walkHandsBehind', 'walkStrap', 'walkTired', 'walkStrut', 'walkBop', 'walkArms'], hurry: ['hurryLate', 'jog', 'walkBrisk'], run: ['run', 'run2', 'run3'], panic: ['runPanic', 'run3', 'runLookBack'],
+  look: ['look', 'look2', 'look3'], lookUp: ['lookUp', 'window'], talk: ['talkA', 'talkB', 'talkC', 'talkD', 'talkE', 'whisper'], listen: ['listen', 'foldArms', 'stand4', 'nodAlong'], argue: ['argue', 'rage'], wait: ['waitShift', 'waitWatch', 'waitLight', 'waitHands', 'foldArms', 'tapFoot', 'rub', 'stand2', 'stand3'],
+  call: ['phoneCall', 'phone'], camera: ['photo', 'selfie', 'film'], dance: ['dance', 'dance2', 'dance3'], cup: ['cupStand', 'cupSip', 'cupWarm', 'cupTalk'], cane: ['caneStand', 'caneRest', 'caneTalk'], sit: ['sit', 'sit2'], cower: ['cower', 'cower2'], drive: ['seatDrive', 'seatDrive2'], carWait: ['seatWait', 'seatPhone', 'seatDrive2'],
+  fidget: ['yawn', 'stretch', 'scratch', 'checkBag', 'tieShoe', 'shrug', 'sneeze', 'neckRoll', 'fixHair', 'fixCoat', 'patPockets', 'drink'], greet: ['waveHi', 'shrug', 'waveBig'], hail: ['hail', 'hail2'], startle: ['startle', 'startle2', 'jumpBack'], bump: ['bumpL', 'bumpR'], hurt: ['hurt', 'hurt2', 'hurt3'], angry: ['angryArms', 'handStop'], carOnce: ['seatHonk', 'seatFist', 'seatWave', 'seatPalm', 'seatLeanOut', 'seatLookBack'],
   fall: [['fall', 'dead'], ['fall2', 'dead2'], ['fall3', 'dead3']],
 };
 // The workshop, for game/escorts.js: same figures and solver, another set of clips.

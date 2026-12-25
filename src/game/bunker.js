@@ -244,8 +244,8 @@ const VIEW = {
 };
 // What people would call out about somebody (the tags in looks.js), and the picture that shows it best, strongest signs first.
 const CLUES = [
-  [/headscarf|beanie|beret|peaked|\bcap\b|\bhat\b/, 'nape'], [/backpack|\bhood|ponytail/, 'rear'], [/umbrella|\bbag\b|camera/, 'hip'], [/scarf|\btie\b|roll-neck/, 'torso'], [/headphones|\bbun\b|topknot|quiff|curly|shaved|\bbald\b/, 'nape'],
-  [/trainers|boots/, 'feet'], [/glasses|beard|moustache/, 'temple'], [/\bbob\b|\bhair\b/, 'nape'], [/jeans/, 'feet'], [/belted|suit/, 'torso'],
+  [/headscarf|headband|turban|beanie|beret|peaked|\bcap\b|\bhat\b/, 'nape'], [/backpack|guitar|\bhood|ponytail|braid|long .*hair/, 'rear'], [/umbrella|walking stick|\bbag\b|handbag|camera|tool belt|skirt|dress/, 'hip'], [/scarf|\btie\b|roll-neck|apron|stethoscope|vest|waistcoat|jumper|scrubs|cardigan|college/, 'torso'], [/headphones|\bbun\b|topknot|quiff|cornrows|locs|flat-top|side parting|curly|shaved|\bbald\b/, 'nape'],
+  [/trainers|boots/, 'feet'], [/glasses|beard|moustache/, 'temple'], [/\bbob\b|\bhair\b/, 'nape'], [/jeans|tights/, 'feet'], [/belted|suit/, 'torso'],
 ];
 /** Three different pictures in which this person can be told from others, best first; filled up with what everybody has. */
 function cluesOf(kind) {

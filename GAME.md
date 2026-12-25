@@ -5,14 +5,14 @@
 - **Briefing**: a choreographed cutscene. Always the same bunker room, a different client each time (corporate, evil, criminal, tough, intimidating, or a nerd who just wants someone dead). The target is shown in a varying way at a varying place in the room: hologram, projector on the wall behind the table, small TV, big 4K wall screen, small analogue TV, or pictures (sometimes vague) on the wall.
 - **Dialogue belongs to the director.** Never write any. `src/game/story.js` holds empty slots; empty = the client acts silently. No invented names, slogans or lore on screen.
 - **Danger can be anyone or anything**, very dynamic, a combination of everything.
-- **Abduction** has several outcomes: (a) a cell like the bunker but slightly smaller; (b) a coffin underground: shoot the wood; with luck there is enough ammo to break it, dirt pours in, then crawl out or suffocate; (c) locked in a van watching camera feeds of where it is parked, out only if another hitman finds and shoots the van, or a random event in the crowd does it.
+- **Abduction** has several outcomes: (a) a cell like the bunker but slightly smaller, behind one of six real doors in the side streets (city/hideout.js): one door per game, dealt again for the next; when the lock breaks you walk straight out onto that pavement; (b) a coffin underground: shoot the wood; with luck there is enough ammo to break it, dirt pours in, then crawl out or suffocate; (c) locked in a van watching camera feeds of where it is parked, out only if another hitman finds and shoots the van, or a random event in the crowd does it.
 - **A full-on city**: many different things can happen at any time; new things every time. But easy on the eyes: calm between moments, never a wall of noise.
 - Only the UI words needed to play (short, plain). No gore: a hit is a stagger and a fall. No sexual content.
 
 ## Principles
 - `t` = shared clock `(Date.now()/1000)%172800`. Happenings and crowd are pure functions of (t, seed). Things players cause travel as events.
 - `rng(seed)` from kit.js for anything shared; Math.random only for private cosmetics.
-- Nobody runs, tests or syntax-checks anything (the director does that). Re-read instead.
+- Artists do not run, test or syntax-check anything; re-read instead. The lead may run and look at the game privately (V4.md, Rules).
 - Per frame: no allocation in hot loops, no new materials or lights. All meshes use `paint()` from style.js, or a ShaderMaterial that follows its rules. No THREE lights.
 
 ## Interiors

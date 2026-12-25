@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import * as CROWD from '../crowd.js';
 import { U, PAL } from '../style.js';
-import { pushBox, pushCap } from '../body.js';
+import { pushBox, pushCap, rigOf } from '../body.js';
 
 export const CONCRETE = -1, WOOD = -2, RUSTY = -3;
 const MAX = 6;
@@ -325,7 +325,7 @@ export class Actor {
     this.mesh = new THREE.InstancedMesh(g, opts.make ? opts.make(tex) : interior({ ...opts, skin: tex }), 1); this.mesh.frustumCulled = false; this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); parent.add(this.mesh);
     this.cur = { clip: null, name: '', ph: 0, speed: 1, rounds: 0, off: [0, 0, 0] }; this.old = { clip: null, name: '', ph: 0, speed: 1, rounds: 0, off: [0, 0, 0] }; this.w = 0; this.fade = .3;
     if (src.boundingBox) this.height = Math.min(2.2, src.boundingBox.max.y);
-    this.rig = B.rig; this.slot = B.rig?.ok && B.spare.length ? B.spare.pop() : -1; this.pose = new Float32Array(person.bones.length * 12); this.solids = null; this.A0 = new Float32Array(4); this.B0 = new Float32Array(4);
+    this.rig = B.rig?.ok ? rigOf(person, src) : B.rig; this.slot = B.rig?.ok && B.spare.length ? B.spare.pop() : -1; this.pose = new Float32Array(person.bones.length * 12); this.solids = null; this.A0 = new Float32Array(4); this.B0 = new Float32Array(4);
     this.eye = { to: null, k: 0, want: 0, turn: 0, up: 0, speed: 6 }; const hand = () => ({ to: null, at: new THREE.Vector3(), palm: null, mode: '', k: 0, want: 0, was: { at: new THREE.Vector3(), palm: null, mode: '', k: 0 } }); this.hands = { l: hand(), r: hand() };
     this.push = (p, rad) => this.out(p, rad);
     this.play(clips.stand ? 'stand' : Object.keys(clips)[0], { fade: 0 }); this.update(0);
@@ -354,12 +354,12 @@ export class Actor {
       if (E.to) { g.facing(P, _f); this.local(E.to, _l); this.eyeAt(P, _w); const ty = Math.atan2(_l.x - _w[0], _l.z - _w[2]), tp = Math.atan2(_l.y - _w[1], Math.max(.05, Math.hypot(_l.x - _w[0], _l.z - _w[2]))); if (!E.on) { E.on = true; E.turn = _f[0]; E.up = _f[1]; } const e = 1 - Math.exp(-dt * E.speed); E.turn += Math.atan2(Math.sin(ty - E.turn), Math.cos(ty - E.turn)) * e; E.up += (tp - E.up) * e; }
       g.look(P, E.turn, E.up, E.k * E.k * (3 - 2 * E.k), .12);
     } else { E.on = false; }
-    let own = this.cur.clip.touch || false; if (this.old.clip && this.w > .3 && this.old.clip.touch) own = own && own !== this.old.clip.touch ? true : this.old.clip.touch;
     for (const s of ['l', 'r']) {
       const h = this.hands[s], o = h.was; if (o.k > 0) { o.k = Math.max(0, o.k - dt * 2.4); this.aim(s, o); } // what the arm did before leaves gradually, underneath the new thing
       h.k = ease(h, h.want, 2.6, 2.2); if (h.k < .004) { if (!h.want) h.to = null; else if (h.to) h.at.copy(h.to); continue; } if (h.to) h.at.lerp(h.to, 1 - Math.exp(-dt * 11)); this.aim(s, h);
     }
-    for (const s of ['l', 'r']) { const free = this.hands[s].k > .3, touch = !free && (own === true || own === s); if (touch && !this.solids) continue; if (free && this.hands[s].mode === 'reach') continue; g.arm1(P, s, touch ? 0 : 1, this.solids && this.solids.length ? this.push : null); }
+    // Out of the own coat, the furniture and the other arm. A hand that is reaching for something on purpose arrives there.
+    for (const s of ['l', 'r']) if (!(this.hands[s].k > .3 && this.hands[s].mode === 'reach')) g.arm1(P, s, 1, this.solids && this.solids.length ? this.push : null);
     const row = this.baked.write(this.slot, P); A[0] = A[1] = row; A[2] = A[3] = 0;
   }
   aim(s, h) {
