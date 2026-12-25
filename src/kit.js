@@ -19,12 +19,12 @@ const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] 
 
 /**
  * Builder: accumulates triangles. Set the colour with paint(), place things with push()/pop() or at().
- * `skin`, when set to (x,y,z)=>[bone0, weight0, bone1, weight1], is called with each final vertex position (people only).
+ * `skin`, when set to (x,y,z)=>[bone0, weight0, bone1, weight1], is called with each final vertex position (people only); it may name up to four bones, the strongest two first.
  */
 export class Builder {
   constructor() {
     this.P = new Grow(Float32Array); this.N = new Grow(Int8Array); this.C = new Grow(Uint16Array); this.F = new Grow(Float32Array);
-    this.I = new Grow(Uint32Array); this.S = null; this.UV = null;
+    this.I = new Grow(Uint32Array); this.S = null; this.S2 = null; this.UV = null;
     this.skin = null; this.count = 0; this.M = new THREE.Matrix4(); this.NM = new THREE.Matrix3(); this.flip = false; this.stack = [];
     this.c = [1, 1, 1]; this.glow = 0; this.gloss = 0;
   }
@@ -53,7 +53,9 @@ export class Builder {
     N.need(4); N.a[N.n++] = Math.round(a * l); N.a[N.n++] = Math.round(b * l); N.a[N.n++] = Math.round(d * l); N.a[N.n++] = 0;
     C.need(4); C.a[C.n++] = c[0] * 65535; C.a[C.n++] = c[1] * 65535; C.a[C.n++] = c[2] * 65535; C.a[C.n++] = 65535;
     F.need(2); F.a[F.n++] = this.glow; F.a[F.n++] = this.gloss;
-    if (this.skin) { if (!this.S) this.S = new Grow(Float32Array); const w = this.skin(X, Y, Z), t = (w[1] + (w[3] || 0)) || 1; this.S.need(4); const S = this.S; S.a[S.n++] = w[0]; S.a[S.n++] = w[2] || 0; S.a[S.n++] = w[1] / t; S.a[S.n++] = (w[3] || 0) / t; }
+    if (this.skin) { if (!this.S) this.S = new Grow(Float32Array); const w = this.skin(X, Y, Z), t = (w[1] + (w[3] || 0) + (w[5] || 0) + (w[7] || 0)) || 1; this.S.need(4); const S = this.S; S.a[S.n++] = w[0]; S.a[S.n++] = w[2] || 0; S.a[S.n++] = w[1] / t; S.a[S.n++] = (w[3] || 0) / t;
+      if (w.length > 4 && !this.S2) { this.S2 = new Grow(Float32Array); this.S2.need(this.count * 4); this.S2.n = this.count * 4; } // from the first vertex that needs four bones on, everyone has room for them
+      if (this.S2) { const Q = this.S2; Q.need(4); Q.a[Q.n++] = (w[5] || 0) / t; Q.a[Q.n++] = (w[7] || 0) / t; Q.a[Q.n++] = w[4] || 0; Q.a[Q.n++] = w[6] || 0; } }
     if (uv) { if (!this.UV) this.UV = new Grow(Float32Array); this.UV.need(2); this.UV.a[this.UV.n++] = uv[0]; this.UV.a[this.UV.n++] = uv[1]; }
     return this.count++;
   }
@@ -209,6 +211,7 @@ export class Builder {
     g.setAttribute('color', new THREE.BufferAttribute(this.C.out(), 4, true));
     g.setAttribute('fx', new THREE.BufferAttribute(this.F.out(), 2));
     if (this.S) g.setAttribute('aSkin', new THREE.BufferAttribute(this.S.out(), 4));
+    if (this.S2) g.setAttribute('aSkin2', new THREE.BufferAttribute(this.S2.out(), 4));
     if (this.UV) g.setAttribute('uv', new THREE.BufferAttribute(this.UV.out(), 2));
     g.setIndex(new THREE.BufferAttribute(this.I.out(), 1)); g.computeBoundingSphere(); g.computeBoundingBox();
     return g;

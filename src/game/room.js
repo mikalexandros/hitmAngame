@@ -32,12 +32,12 @@ float rNoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
 /** Baked-animation skinning, same attributes as crowd.js. Use: mat4 m = rSkin();
  *  aR = where the pose that is fading out stands, seen from the new one: x, z, sine and cosine of the turn. */
 export const SKIN = /* glsl */`
-uniform highp sampler2D uBones; attribute vec4 aSkin; attribute vec4 aA; attribute vec4 aB; attribute vec4 aR;
+uniform highp sampler2D uBones; attribute vec4 aSkin; attribute vec4 aSkin2; attribute vec4 aA; attribute vec4 aB; attribute vec4 aR;
 mat4 rRoot(vec4 r){ return mat4(r.w,0.,-r.z,0., 0.,1.,0.,0., r.z,0.,r.w,0., r.x,0.,r.y,1.); }
 mat4 rBone(float b,float row){ int r=int(row+.5), x=int(b+.5)*3+(r%4)*(textureSize(uBones,0).x/4), y=r/4;
   return transpose(mat4(texelFetch(uBones,ivec2(x,y),0),texelFetch(uBones,ivec2(x+1,y),0),texelFetch(uBones,ivec2(x+2,y),0),vec4(0.,0.,0.,1.))); }
 mat4 rPose(float b,vec4 a){ return rBone(b,a.x)*(1.-a.z)+rBone(b,a.y)*a.z; }
-mat4 rClip(vec4 a){ mat4 m=rPose(aSkin.x,a)*aSkin.z; if(aSkin.w>.001) m+=rPose(aSkin.y,a)*aSkin.w; return m; }
+mat4 rClip(vec4 a){ mat4 m=rPose(aSkin.x,a)*aSkin.z; if(aSkin.w>.001) m+=rPose(aSkin.y,a)*aSkin.w; if(aSkin2.x>.001) m+=rPose(aSkin2.z,a)*aSkin2.x; if(aSkin2.y>.001) m+=rPose(aSkin2.w,a)*aSkin2.y; return m; }
 mat4 rSkin(){ mat4 m=rClip(aA); if(aA.w>.001) m=m*(1.-aA.w)+rRoot(aR)*rClip(aB)*aA.w; return m; }
 `;
 
@@ -206,7 +206,7 @@ export function interior({ lamps = [], origin = [0, 0, 0], ambient = PAL.slate, 
   if (skin) { un.uBones = { value: skin }; defines.SKINNED = ''; }
   if (map) { un.map = { value: map }; un.pic = { value: new THREE.Vector4(0, 0, 0, 0) }; defines.PIC = ''; }
   if (floor) { un.uMirror = { value: null }; un.uMirrorM = { value: new THREE.Matrix4() }; defines.FLOOR = ''; }
-  return new THREE.ShaderMaterial({ uniforms: un, defines, vertexShader: VERT, fragmentShader: 'uniform float uTime;\n' + FRAG, vertexColors: true, side });
+  return new THREE.ShaderMaterial({ uniforms: un, defines, vertexShader: VERT, fragmentShader: 'uniform float uTime;\n' + FRAG, vertexColors: true, side, defaultAttributeValues: { color: [1, 1, 1], uv: [0, 0], aSkin2: [0, 0, 0, 0] } });
 }
 
 /** Render `root` through `cam` into a target from inside another render (object.onBeforeRender). Leaves the renderer as it found it. */

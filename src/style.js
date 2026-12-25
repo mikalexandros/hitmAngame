@@ -90,20 +90,21 @@ vec3 aerial(vec3 c, vec3 wp){
 
 const SKIN_GLSL = /* glsl */`
 #ifdef PAINT_SKIN
-uniform highp sampler2D uBones; attribute vec4 aSkin; attribute vec4 aA; attribute vec4 aB;
+uniform highp sampler2D uBones; attribute vec4 aSkin; attribute vec4 aSkin2; attribute vec4 aA; attribute vec4 aB; // aSkin2: weights and numbers of two more bones; a model without it reads as weightless there
 // Four rows of the animation lie side by side in one row of the texture, so a rig can have four times as many as a texture is high.
 mat4 pBone(float b,float row){ int r=int(row+.5), x=int(b+.5)*3+(r%4)*(textureSize(uBones,0).x/4), y=r/4;
   return transpose(mat4(texelFetch(uBones,ivec2(x,y),0),texelFetch(uBones,ivec2(x+1,y),0),texelFetch(uBones,ivec2(x+2,y),0),vec4(0.,0.,0.,1.))); }
 mat4 pPose(float b,vec4 a){ return pBone(b,a.x)*(1.-a.z)+pBone(b,a.y)*a.z; }
-mat4 pClip(vec4 a){ mat4 m=pPose(aSkin.x,a)*aSkin.z; if(aSkin.w>.001) m+=pPose(aSkin.y,a)*aSkin.w; return m; }
+mat4 pClip(vec4 a){ mat4 m=pPose(aSkin.x,a)*aSkin.z; if(aSkin.w>.001) m+=pPose(aSkin.y,a)*aSkin.w; if(aSkin2.x>.001) m+=pPose(aSkin2.z,a)*aSkin2.x; if(aSkin2.y>.001) m+=pPose(aSkin2.w,a)*aSkin2.y; return m; }
 mat4 pSkin(){ mat4 m=pClip(aA); if(aA.w>.001) m=m*(1.-aA.w)+pClip(aB)*aA.w; return m; }
 #endif
 `;
 
+const NO_MORE = { aSkin2: [0, 0, 0, 0] };
 // The one material. Reads vertex colour + `fx` (x = glow, y = gloss). Options: map, skin (bone texture), side, alphaTest.
 export function paint({ map = null, skin = null, side = THREE.FrontSide, alphaTest = 0 } = {}) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, map, side, alphaTest });
-  if (skin) m.defines = { PAINT_SKIN: '' };
+  if (skin) { m.defines = { PAINT_SKIN: '' }; m.defaultAttributeValues = NO_MORE; }
   m.customProgramCacheKey = () => 'paint' + (skin ? 's' : '');
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
@@ -202,7 +203,7 @@ outgoingLight = aerial(outgoingLight,vWp);`);
 // Matching depth material so baked-animation people cast correct shadows.
 export function skinDepth(skin) {
   const m = new THREE.MeshDepthMaterial();
-  m.defines = { ...(m.defines || {}), PAINT_SKIN: '' };
+  m.defines = { ...(m.defines || {}), PAINT_SKIN: '' }; m.defaultAttributeValues = NO_MORE;
   m.customProgramCacheKey = () => 'paintDepth';
   m.onBeforeCompile = (s) => {
     s.uniforms.uBones = { value: skin };

@@ -10,7 +10,7 @@ import { ring, mix } from './kit.js';
 const PI = Math.PI, TAU = PI * 2, HALF = PI / 2;
 
 export function wear(K) {
-  const { curve, lerp, ss, bell, add, unit, worn, lock, patch, densify, strip, strap, girth, neckRings, coatBody, hairShell, peak, aside, hood, CROWN, NAPE, SWEPT, LOOSE } = K, open = { capStart: false, capEnd: false };
+  const { curve, lerp, ss, bell, add, unit, worn, lock, patch, densify, strap, girth, neckRings, coatBody, hairShell, peak, aside, hood, CROWN, NAPE, SWEPT, LOOSE } = K, open = { capStart: false, capEnd: false };
 
   // ───────────────────────── hats ─────────────────────────
   /** A brim all the way round: out(a) wide, falling by drop(a), growing from the edge line. */
@@ -21,19 +21,19 @@ export function wear(K) {
   const ribbon = (b, f, col, g, h, n) => { b.paint(col); worn(b, f, CROWN, [[0, .004 + g], [0, .0125 + g], [1, .0135 + g], [1, .006 + g]], n, { top: (lo) => lo + h, capEnd: false }); };
   const hats = {
     bucket(b, H, lod, col, trim, g) { // soft cloth, the brim comes down all round
-      const n = lod ? 10 : 24; b.paint(col); worn(b, H.form, CROWN, [[0, .002], [0, .009 + g], [.35, .013 + g], [.70, .016 + g], [.86, .017 + g], [1, .012 + g]].slice(lod ? 1 : 0), n); b.paint(trim); brim(b, H.form, CROWN, lod, () => .040, () => .026, g);
+      const n = lod ? 10 : 30; b.paint(col); worn(b, H.form, CROWN, [[0, .002], [0, .009 + g], [.35, .013 + g], [.70, .016 + g], [.86, .017 + g], [1, .012 + g]].slice(lod ? 1 : 0), n); b.paint(trim); brim(b, H.form, CROWN, lod, () => .040, () => .026, g);
     },
     brim(b, H, lod, col, trim, g) { // felt: a high crown with a crease, a ribbon, the brim a little down in front
-      const n = lod ? 12 : 28, dent = (d) => .012 * bell(d - .75, .40); b.paint(col);
+      const n = lod ? 12 : 30, dent = (d) => .012 * bell(d - .75, .40); b.paint(col);
       worn(b, H.form, CROWN, [[0, .002], [0, .009 + g], [.30, (d) => .012 + g - dent(d) * .2], [.58, (d) => .018 + g - dent(d)], [.80, (d) => .026 + g - dent(d) * .8], [.92, .027 + g], [1, .014 + g]].slice(lod ? 1 : 0), n);
       brim(b, H.form, CROWN, lod, (a) => .046 + .006 * Math.sin(a), (a) => .004 + .010 * Math.sin(a), g); ribbon(b, H.form, trim, g, .022, n);
     },
     sun(b, H, lod, col, trim, g) { // straw, wide and light
-      const n = lod ? 12 : 28; b.paint(col); worn(b, H.form, CROWN, [[0, .002], [0, .010 + g], [.40, .016 + g], [.75, .022 + g], [.92, .021 + g], [1, .015 + g]].slice(lod ? 1 : 0), n);
+      const n = lod ? 12 : 30; b.paint(col); worn(b, H.form, CROWN, [[0, .002], [0, .010 + g], [.40, .016 + g], [.75, .022 + g], [.92, .021 + g], [1, .015 + g]].slice(lod ? 1 : 0), n);
       brim(b, H.form, CROWN, lod, (a) => .068 + (lod ? 0 : .003 * Math.sin(5 * a)), (a) => .012 + (lod ? 0 : .006 * Math.sin(3 * a + 1)), g); ribbon(b, H.form, trim, g, .020, n);
     },
     helmet(b, H, lod, col, trim, g) { // site helmet: hard shell clear of the head, three ribs, a short peak
-      const n = lod ? 12 : 28, E = curve([[0, .172], [.8, .166], [1.4, .152], [2.2, .132], [PI, .122]]); b.paint(col, { gloss: .35 });
+      const n = lod ? 12 : 30, E = curve([[0, .172], [.8, .166], [1.4, .152], [2.2, .132], [PI, .122]]); b.paint(col, { gloss: .35 });
       worn(b, H.form, E, [[0, .004], [0, .020 + g], [.04, .024 + g], [.35, .027 + g], [.70, .027 + g], [1, .025 + g]].slice(lod ? 1 : 0), n); brim(b, H.form, E, lod, (a) => .024 + .022 * ss(.35, 1, Math.sin(a)), (a) => .003 + .006 * ss(.4, 1, Math.sin(a)), g + .004);
       if (!lod) for (const x of [-.026, 0, .026]) lock(b, [[x, .222, .078], [x, .252, .048], [x, .267 - Math.abs(x) * .15, 0], [x, .254, -.052], [x, .222, -.084]], .020, .010, 7);
       b.paint(trim); if (!lod) b.at({ y: .214, z: .1165 + g, rx: -.35 }, () => b.box({ w: .030, h: .018, d: .004, ch: .001 }));
@@ -52,14 +52,14 @@ export function wear(K) {
       b.paint(trim); worn(b, H.form, CROWN, [[0, .003], [0, .010 + g], [1, .0125 + g], [1, .004]], n, { top: (lo) => lo + .036, capEnd: false });
     },
     /** Round and low, without a brim. */
-    round(b, H, lod, col, trim, g) { const n = lod ? 10 : 24, E = curve([[0, .184], [1.4, .172], [PI, .150]]); b.paint(col); worn(b, H.form, E, [[0, .002], [0, .008 + g], [.45, .014 + g], [.80, .022 + g], [.90, .021 + g], [1, .012 + g]].slice(lod ? 1 : 0), n); b.paint(trim); worn(b, H.form, E, [[0, .004], [0, .0105 + g], [1, .0125 + g], [1, .006]], n, { top: (lo) => lo + .012, capEnd: false }); },
+    round(b, H, lod, col, trim, g) { const n = lod ? 10 : 30, E = curve([[0, .184], [1.4, .172], [PI, .150]]); b.paint(col); worn(b, H.form, E, [[0, .002], [0, .008 + g], [.45, .014 + g], [.80, .022 + g], [.90, .021 + g], [1, .012 + g]].slice(lod ? 1 : 0), n); b.paint(trim); worn(b, H.form, E, [[0, .004], [0, .0105 + g], [1, .0125 + g], [1, .006]], n, { top: (lo) => lo + .012, capEnd: false }); },
     /** The cap the other way round. */
     back(b, H, lod, col, trim, g) {
-      const f = (a, v) => { const p = H.form(a + PI, v); return [-p[0], p[1], -p[2]]; }, E = (d) => CROWN(PI - d), n = lod ? 10 : 24; // seen from behind, so that the peak grows where the nape is
+      const f = (a, v) => { const p = H.form(a + PI, v); return [-p[0], p[1], -p[2]]; }, E = (d) => CROWN(PI - d), n = lod ? 10 : 30; // seen from behind, so that the peak grows where the nape is
       b.at({ ry: PI }, () => { b.paint(col); worn(b, f, E, [[0, .002], [0, .008 + g], [.25, .0135 + g], [.55, .0185 + g], [.80, .0190 + g], [.94, .0175 + g], [1, .0170 + g]].slice(lod ? 1 : 0), n); if (!lod) b.cyl({ r: .006, h: .005, y: .251 + g, z: .013, seg: 8, ch: .001 }); b.paint(trim); peak(b, f, E, .058, .008, lod); });
     },
     /** Band over the brow; the hair shows. */
-    band(b, H, lod, col, trim) { b.paint(col); worn(b, H.form, curve([[0, .176], [1.0, .172], [1.6, .166], [PI, .150]]), [[0, .002], [0, .0145], [.5, .0175], [1, .0165], [1, .004]], lod ? 10 : 24, { top: (lo) => lo + .030, capEnd: false }); },
+    band(b, H, lod, col, trim) { b.paint(col); worn(b, H.form, curve([[0, .176], [1.0, .172], [1.6, .166], [PI, .150]]), [[0, .002], [0, .0145], [.5, .0175], [1, .0165], [1, .004]], lod ? 10 : 30, { top: (lo) => lo + .030, capEnd: false }); },
     /** A knitted cap with a bobble. */
     bobble(b, H, lod, col, trim, g, plain) { plain(); b.paint(trim); b.ball({ r: .030, y: .277 + g, z: -.012, seg: lod ? 6 : 12, rows: lod ? 4 : 7 }); },
   };
@@ -70,17 +70,17 @@ export function wear(K) {
   const hair = {
     /** Braided close to the head in even rows, from the brow to the nape. */
     rows(b, H, lod, col, alt) {
-      b.paint(mix(col, alt, .10)); hairShell(b, H.form, NAPE, (u) => .0020 + .0016 * ss(.02, .5, u), lod ? 10 : 24, lod ? [0, .5, 1] : [0, .2, .5, .8, 1]); if (lod) return;
+      b.paint(mix(col, alt, .10)); hairShell(b, H.form, NAPE, (u) => .0020 + .0016 * ss(.02, .5, u), lod ? 10 : 30, lod ? [0, .5, 1] : [0, .2, .5, .8, 1]); if (lod) return;
       for (let i = -4; i <= 4; i++) {
         const q = i * .30, C = Math.cos(q), S = Math.sin(q), from = lerp(.62, 1.02, Math.abs(i) / 4), P = Array.from({ length: 8 }, (_, k) => { const e = lerp(from, PI + lerp(.42, .20, Math.abs(i) / 4), k / 7); return scalp(H, [S * (1 + .1 * Math.sin(e)), Math.sin(e) * C, Math.cos(e) * C], .0036); });
         b.paint(mix(col, alt, i % 2 ? .22 : .06), { gloss: .05 }); b.tube(P, (k) => .0052 * (1 - .45 * ss(.75, 1, k)) * ss(-.12, .06, k), 5);
       }
     },
     /** Short at the sides, even and high on top. */
-    high(b, H, lod, col) { b.paint(col); hairShell(b, H.form, NAPE, (u, d) => .0024 + .030 * ss(.30, .62, u) - .010 * ss(.8, 1, u) + (lod ? 0 : .0016 * Math.cos(7 * d + 9 * u) * ss(.4, .7, u)), lod ? 10 : 24, lod ? [0, .35, .65, 1] : [0, .15, .28, .40, .52, .66, .82, 1]); },
+    high(b, H, lod, col) { b.paint(col); hairShell(b, H.form, NAPE, (u, d) => .0024 + .030 * ss(.30, .62, u) - .010 * ss(.8, 1, u) + (lod ? 0 : .0016 * Math.cos(7 * d + 9 * u) * ss(.4, .7, u)), lod ? 10 : 30, lod ? [0, .35, .65, 1] : [0, .15, .28, .40, .52, .66, .82, 1]); },
     /** Locs to the collar. */
     locs(b, H, lod, col, alt) {
-      b.paint(col); hairShell(b, H.form, lod ? LOOSE : SWEPT, (u, d) => (lod ? .013 : .0060) + .005 * ss(0, .4, u), lod ? 11 : 24, lod ? [0, .2, .6, 1] : [0, .2, .5, .8, 1]); if (lod) return;
+      b.paint(col); hairShell(b, H.form, lod ? LOOSE : SWEPT, (u, d) => (lod ? .013 : .0060) + .005 * ss(0, .4, u), lod ? 11 : 30, lod ? [0, .2, .6, 1] : [0, .2, .5, .8, 1]); if (lod) return;
       for (let i = 0; i < 21; i++) {
         const d = lerp(.92, TAU - .92, i / 20), a = HALF + d, r = aside(a), e = .5 + .5 * Math.sin(i * 5.3), top = scalp(H, [Math.cos(a), 1.15 + .5 * e, Math.sin(a)], .0075), mid = H.form(a, .150), low = lerp(.050, .012, ss(1.0, 1.9, r)) + .012 * e, h = H.form(a, .085), out = .013 + .005 * e, R = (p, o) => { const l = Math.hypot(p[0], p[2]); return [p[0] / l * o, 0, p[2] / l * o]; };
         b.paint(mix(col, alt, .10 + .30 * ((i * 7) % 5) / 4), { gloss: .04 }); b.tube([top, add([mid[0], .158, mid[2]], R(mid, out)), add([h[0], .100, h[2]], R(h, out + .003)), add([h[0], (low + .100) / 2, h[2]], R(h, out + .004)), add([h[0], low, h[2]], R(h, out + .001))], (k) => .0076 * (1 - .35 * ss(.8, 1, k)), 5);
@@ -88,13 +88,13 @@ export function wear(K) {
     },
     /** Long and open: the front of it; the rest lies on the back, see behind(). */
     long(b, H, lod, col, alt, hatted) {
-      b.paint(col); hairShell(b, H.form, LOOSE, (u, d) => .0085 + .0035 * ss(.1, .6, u) + .004 * ss(1.2, 2.2, d) * ss(.7, .1, u), lod ? 11 : 26, lod ? [0, .2, .6, 1] : [0, .08, .2, .4, .6, .82, 1]); if (lod && hatted) return;
+      b.paint(col); hairShell(b, H.form, LOOSE, (u, d) => .0085 + .0035 * ss(.1, .6, u) + .004 * ss(1.2, 2.2, d) * ss(.7, .1, u), lod ? 11 : 30, lod ? [0, .2, .6, 1] : [0, .08, .2, .4, .6, .82, 1]); if (lod && hatted) return;
       const w = H.form(0, .118)[0] / .0715, tones = [mix(col, alt, .22), mix(col, alt, .42), mix(col, alt, .10)];
       const L = [[[[.010, .247, .030], [.044, .226, .052], [.074, .172, .042], [.088, .110, .022], [.088, .040, .008], [.078, -.030, -.006]], .042], [[[.006, .247, .028], [-.036, .230, .050], [-.071, .176, .042], [-.088, .112, .022], [-.088, .040, .008], [-.078, -.030, -.006]], .044], [[[.012, .247, -.010], [.060, .214, -.024], [.090, .140, -.030], [.095, .070, -.030], [.086, -.020, -.030]], .058], [[[.008, .247, -.012], [-.058, .214, -.026], [-.090, .140, -.030], [-.095, .070, -.030], [-.086, -.020, -.030]], .058]];
       L.forEach(([p, k], i) => { if (hatted ? i < 2 : !lod || i < 2) { b.paint(tones[i % 3], { gloss: .06 }); lock(b, (hatted ? p.slice(2) : p).map(([x, y, z]) => [x * w, y, z]), k, .0095, lod ? 4 : 8); } });
     },
     /** Combed back, for a braid that begins at the nape. */
-    braid(b, H, lod, col, alt) { b.paint(col); hairShell(b, H.form, SWEPT, (u) => .0042 + .0045 * ss(0, .5, u), lod ? 10 : 24, lod ? [0, .4, .8, 1] : [0, .14, .34, .58, .84, 1]); if (!lod) { b.paint(mix(col, alt, .30), { gloss: .05 }); for (const s of [1, -1]) lock(b, [[s * .008, .246, .012], [s * .046, .226, -.010], [s * .070, .170, -.050], [s * .046, .110, -.094], [s * .010, .078, -.108]], .040, .008, 6); } },
+    braid(b, H, lod, col, alt) { b.paint(col); hairShell(b, H.form, SWEPT, (u) => .0042 + .0045 * ss(0, .5, u), lod ? 10 : 30, lod ? [0, .4, .8, 1] : [0, .14, .34, .58, .84, 1]); if (!lod) { b.paint(mix(col, alt, .30), { gloss: .05 }); for (const s of [1, -1]) lock(b, [[s * .008, .246, .012], [s * .046, .226, -.010], [s * .070, .170, -.050], [s * .046, .110, -.094], [s * .010, .078, -.108]], .040, .008, 6); } },
   };
 
   /** Hair that reaches the coat, and hoods over the head. Weighted from the head through the neck to the chest, so it stays on the back while the face turns. */
@@ -112,7 +112,7 @@ export function wear(K) {
       if (!lod) { const y = y1 + .012; b.paint(L.tieCol ?? PAL.ink); b.loft([[-.006, .013], [-.004, .0185], [.004, .0185], [.006, .013]].map(([h, r]) => ring({ y: y + h, z: zOf(y) - .012, rx: r, rz: r * .8, n: 10 }))); b.paint(L.hair); lock(b, [[0, y1 + .006, zOf(y1) - .012], [.002, y1 - .022, zOf(y1 - .02) - .012], [0, y1 - .052, zOf(y1 - .05) - .006]], .034, .014, 4); }
     }
     if (L.hoodUp != null) { // over the head, open for the face, gathered into the collar
-      const n = lod ? 11 : 26, edge = curve([[0, .196], [.45, .186], [.80, .150], [1.02, .090], [1.14, .040], [1.24, .004], [PI, 0]]), q = D.collar.rx / .0745, c = D.collar.cz; b.paint(L.hoodUp); b.skin = W.head;
+      const n = lod ? 11 : 30, edge = curve([[0, .196], [.45, .186], [.80, .150], [1.02, .090], [1.14, .040], [1.24, .004], [PI, 0]]), q = D.collar.rx / .0745, c = D.collar.cz; b.paint(L.hoodUp); b.skin = W.head;
       b.at({ y: D.headY, z: D.headZ, s }, () => worn(b, H.form, edge, lod ? [[0, .001], [0, .017], [.45, .024], [.8, .026], [1, .026]] : [[0, .001], [0, (d) => .015 + .016 * ss(1.3, 2.6, d)], [.04, (d) => .0195 + .014 * ss(1.3, 2.6, d)], [.10, (d) => .0185 + .014 * ss(1.3, 2.6, d)], [.3, (d) => .023 + .010 * ss(1.3, 2.6, d)], [.6, .027], [.8, .028], [.92, (d) => .027 + .012 * ss(1.4, 3, d)], [1, .026]], n));
       b.skin = W.neck; const F = [[-.030, .104, .102, -.004], [-.012, .104, .106, -.006], [.006, .101, .109, -.008], [.024, .098, .111, -.008], [.042, .096, .112, -.006], [.064, .092, .110, -.002], [.062, .070, .084, .004]];
       b.loft((lod ? F.filter((_, i) => i % 2 === 0) : F).map(([h, rx, rz, z]) => ring({ y: T + h, z: c + z, rx: rx * q, rz: rz * q, n: lod ? 9 : 24, dy: (px, pz) => (pz < 0 ? -pz * .24 : -pz * .16) * ss(-.02, .05, h) })), open);
@@ -148,9 +148,9 @@ export function wear(K) {
       for (const s of [1, -1]) b.at({ sx: s }, () => { b.paint(mix(PAL.umber, PAL.camel, .30)); patch(b, front, densify([[.068, y - .062], [.128, y - .054], [.134, y + .056], [.066, y + .052]], fine), { off: .042, th: .046, bevel: .006, puff: .004 }); if (hi && s > 0) { b.paint(PAL.ochre, { gloss: .2 }); patch(b, front, [[.082, y + .040], [.096, y + .041], [.096, y + .094], [.082, y + .092]], { off: .034, th: .014, bevel: .002 }); } });
     }
     if (L.apron != null) { // bib, bow behind the neck, tied round the waist
-      const y0 = D.hem + .012, y1 = h(1.355); b.paint(L.apron); patch(b, front, densify([[-.150 * q, y0], [.150 * q, y0], [.158 * q, y + .150], [.080 * q, y1], [-.080 * q, y1], [-.158 * q, y + .150]], lod ? 9 : .055), { off: .0100, th: .013, bevel: .002, inner: hi ? [.72, .4] : [.5] });
-      b.paint(mix(L.apron, PAL.ink, .22)); girth(b, D, y + .142, y + .160, .0125, lod); for (const s of [1, -1]) strap(b, D.coat, [[s * .074 * q, y1 - .012, true], [s * .084 * q, h(1.440), true], [s * .092 * q, h(1.485), true]], .009, .0125, lod);
-      if (hi) { b.paint(mix(L.apron, PAL.ink, .10)); patch(b, front, densify([[-.075 * q, y + .020], [.075 * q, y + .020], [.075 * q, y + .110], [-.075 * q, y + .110]], .05), { off: .0145, th: .009, bevel: .002 }); }
+      const y0 = D.hem + .012, y1 = h(1.355); b.paint(L.apron); patch(b, front, densify([[-.116 * q, y0], [.116 * q, y0], [.120 * q, y + .150], [.080 * q, y1], [-.080 * q, y1], [-.120 * q, y + .150]], lod ? 9 : .040), { off: .0135, th: .017, bevel: .002, inner: hi ? [.9, .78, .64, .5, .34, .17] : [.66, .33] });
+      b.paint(mix(L.apron, PAL.ink, .22)); girth(b, D, y + .142, y + .160, .0155, lod); for (const s of [1, -1]) strap(b, D.coat, [[s * .074 * q, y1 - .012, true], [s * .084 * q, h(1.440), true], [s * .092 * q, h(1.485), true]], .009, .0125, lod);
+      if (hi) { b.paint(mix(L.apron, PAL.ink, .10)); patch(b, front, densify([[-.075 * q, y + .020], [.075 * q, y + .020], [.075 * q, y + .110], [-.075 * q, y + .110]], .05), { off: .0172, th: .009, bevel: .002 }); }
     }
     if (L.card != null) { // name card on a ribbon
       const v = h(1.215); b.paint(L.card); for (const s of [1, -1]) strap(b, D.coat, [[s * .066 * q, T - .034, true], [s * .070 * q, h(1.420), true], [s * .036 * q, h(1.310), true], [s * .006, v + .035, true]], .0060, .0115, lod);
